@@ -346,11 +346,19 @@ app.get('/ajax/search', wrap((req, res) => {
 
 /* ------------------------ página da obra ------------------------ */
 
-app.get('/book/:slug', wrap((req, res) => {
+app.get('/book/:slug', wrap(async (req, res) => {
   const novel = db.prepare('SELECT * FROM novels WHERE slug = ?').get(req.params.slug);
   const canPreview = req.user && (req.user.role === 'admin' || novel && novel.owner_id === req.user.id);
   if (!novel || (!novel.published && !canPreview)) {
     return res.status(404).render('error', { title: 'Obra não encontrada', message: 'Esta obra não existe ou foi removida.' });
+  }
+
+  if (!novel.description && String(novel.source_id || '').startsWith('openlibrary:')) {
+    const details = await catalog.getWorkDetails(novel.source_id);
+    if (details.ok && details.description) {
+      novel.description = details.description;
+      db.prepare('UPDATE novels SET description = ? WHERE id = ?').run(details.description, novel.id);
+    }
   }
 
   db.prepare('UPDATE novels SET views = views + 1 WHERE id = ?').run(novel.id);

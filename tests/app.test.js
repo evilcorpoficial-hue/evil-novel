@@ -76,6 +76,18 @@ test('API pública lista títulos persistidos com fonte verificável', async () 
   assert.match(data.titles[0].source_url, /^https:\/\/openlibrary\.org\//);
 });
 
+test('registro Gutenberg da mesma obra habilita a fonte de leitura pública', () => {
+  discovery.importWork({
+    title: 'Pride and Prejudice', altTitle: '', author: 'Jane Austen', description: '', coverUrl: '', genres: ['Romance'],
+    isAdult: false, sourceId: 'gutenberg:1342', sourceUrl: 'https://www.gutenberg.org/ebooks/1342',
+    contentUrl: 'https://www.gutenberg.org/ebooks/1342.txt.utf-8', sourceDownloads: 208430,
+    language: 'en', status: 'Completed', type: 'Novel', chapters: [],
+  });
+  const row = db.prepare("SELECT source_id, content_url FROM novels WHERE slug = 'pride-and-prejudice'").get();
+  assert.equal(row.source_id, 'gutenberg:1342');
+  assert.match(row.content_url, /^https:\/\/www\.gutenberg\.org\//);
+});
+
 test('capítulo escapa HTML armazenado e preserva quebras de linha', async () => {
   const response = await request(`/book/${novel.slug}/chapter-1`);
   const html = await response.text();

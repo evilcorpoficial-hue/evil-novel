@@ -10,6 +10,7 @@ process.env.DATA_DIR = tempDir;
 process.env.SESSION_SECRET = 'live-test-secret-with-at-least-32-characters';
 const catalog = require('../lib/catalog-provider');
 const { db } = require('../lib/db');
+const discovery = require('../lib/discovery');
 
 test('fonte externa devolve título, autor e URL real verificáveis', { timeout: 70000 }, async (t) => {
   if (process.env.LIVE_API_TESTS !== '1') {
@@ -26,6 +27,27 @@ test('fonte externa devolve título, autor e URL real verificáveis', { timeout:
   assert.match(work.source_id, /^(gutenberg|openlibrary):/);
   assert.match(work.source_url, /^https:\/\/(www\.)?(gutenberg\.org|openlibrary\.org)\//);
   console.log(`Fonte usada no teste: ${result.provider}; título: ${work.title}; autor: ${work.author}`);
+});
+
+test('texto público real é carregado e dividido sem gerar conteúdo', { timeout: 70000 }, async (t) => {
+  if (process.env.LIVE_API_TESTS !== '1') {
+    t.skip('Defina LIVE_API_TESTS=1 para executar a verificação externa.');
+    return;
+  }
+  discovery.importWork({
+    title: 'Pride and Prejudice', altTitle: '', author: 'Jane Austen', description: '', coverUrl: '', genres: ['Romance'],
+    isAdult: false, sourceId: 'gutenberg:1342', sourceUrl: 'https://www.gutenberg.org/ebooks/1342',
+    contentUrl: 'https://www.gutenberg.org/ebooks/1342.txt.utf-8', sourceDownloads: 208430,
+    language: 'en', status: 'Completed', type: 'Novel', chapters: [],
+  });
+  const novel = db.prepare("SELECT id FROM novels WHERE slug = 'pride-and-prejudice'").get();
+  const result = await discovery.ensureChapters(novel.id);
+  assert.equal(result.ok, true, result.error);
+  assert.ok(result.chapters > 10);
+  const first = db.prepare('SELECT content FROM chapters WHERE novel_id = ? AND number = 1').get(novel.id);
+  assert.ok(first.content.length > 1000);
+  assert.ok(!first.content.includes('*** END OF THE PROJECT GUTENBERG'));
+  console.log(`Leitura pública validada: ${result.chapters} capítulos reais importados.`);
 });
 
 test.after(() => {
