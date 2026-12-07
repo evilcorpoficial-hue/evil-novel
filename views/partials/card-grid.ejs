@@ -1,0 +1,32 @@
+<% const ranked = typeof showRank !== 'undefined' && showRank; %>
+<% if (!novels || !novels.length) { %>
+  <div class="catalog-empty">
+    <span class="empty-icon" aria-hidden="true">⌕</span>
+    <div><strong>Nenhuma obra por aqui ainda.</strong><p>A sincronização inicial pode levar alguns segundos. Você também pode procurar um título diretamente na fonte.</p></div>
+    <a class="btn btn-sm btn-outline" href="/search?keyword=Jane%20Austen&discover=1">Buscar na fonte</a>
+  </div>
+<% } else { %>
+  <div class="card-grid <%= ranked ? 'card-grid--ranked' : '' %>">
+    <% novels.forEach((n, i) => { %>
+      <article class="novel-card <%= n.is_adult ? 'is-adult' : '' %>">
+        <a class="novel-card-link" href="/book/<%= n.slug %>" title="<%= n.title %>">
+          <div class="novel-cover">
+            <% if (n.cover_url) { %><img src="<%= n.cover_url %>" alt="Capa de <%= n.title %>" loading="lazy" data-cover-image><% } else { %><span class="cover-fallback"><%= n.title.slice(0, 2).toUpperCase() %></span><% } %>
+            <% if (ranked && i < 10) { %><span class="hot-num"><%= String(i + 1).padStart(2, '0') %></span><% } %>
+            <% if (n.is_adult) { %><span class="adult-chip">18+</span><% } %>
+            <span class="cover-action" aria-hidden="true">Ver obra →</span>
+          </div>
+          <div class="novel-card-body">
+            <h2 class="novel-title"><%= n.title %></h2>
+            <p class="novel-author"><%= n.author_name %></p>
+            <div class="novel-meta">
+              <span class="chapter-count"><%= n.chapterCount ? helpers.fmt(n.chapterCount) + ' cap.' : 'Livro' %></span>
+              <% if (n.source === 'api') { %><span class="verified-label" title="Metadados com fonte verificável">✓ Verificado</span><% } else { %><span class="rating" title="<%= n.ratingAvg %>/10">★ <%= n.ratingAvg || '—' %></span><% } %>
+            </div>
+          </div>
+        </a>
+        <% if (n.lastChapter) { %><a class="latest-chapter" href="/book/<%= n.slug %>/chapter-<%= n.lastChapter.number %>">Continuar: cap. <%= n.lastChapter.number %> <span>→</span></a><% } %>
+      </article>
+    <% }) %>
+  </div>
+<% } %>

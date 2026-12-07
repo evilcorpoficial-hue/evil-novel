@@ -1,0 +1,55 @@
+<% if (!comments.length) { %>
+  <p class="empty-note">Seja o primeiro a comentar!</p>
+<% } %>
+<% comments.forEach(c => { %>
+  <article class="comment" data-comment-id="<%= c.id %>">
+    <div class="comment-avatar" aria-hidden="true"><%= c.display_name.slice(0, 1).toUpperCase() %></div>
+    <div class="comment-main">
+      <div class="comment-meta">
+        <strong><%= c.display_name %></strong>
+        <% if (c.role === 'author' || c.role === 'admin') { %><span class="badge badge-author">autor</span><% } %>
+        <time datetime="<%= c.created_at %>"><%= helpers.timeAgo(c.created_at) %></time>
+      </div>
+      <p class="comment-body"><%= c.body %></p>
+      <div class="comment-actions">
+        <% if (viewer) { %>
+          <button type="button" class="linklike" data-like-comment data-liked="<%= c.liked_by_me ? 1 : 0 %>">
+            ♥ <span data-like-count><%= c.likes %></span>
+          </button>
+          <button type="button" class="linklike" data-reply-toggle data-comment-id="<%= c.id %>">Responder</button>
+        <% } else { %>
+          <span class="likes-static">♥ <%= c.likes %></span>
+        <% } %>
+      </div>
+      <div class="replies" data-replies data-comment-id="<%= c.id %>">
+        <% replies.filter(r => r.parent_id === c.id).forEach(r => { %>
+          <div class="comment comment--reply" data-comment-id="<%= r.id %>">
+            <div class="comment-avatar" aria-hidden="true"><%= r.display_name.slice(0, 1).toUpperCase() %></div>
+            <div class="comment-main">
+              <div class="comment-meta">
+                <strong><%= r.display_name %></strong>
+                <time datetime="<%= r.created_at %>"><%= helpers.timeAgo(r.created_at) %></time>
+              </div>
+              <p class="comment-body"><%= r.body %></p>
+              <div class="comment-actions">
+                <% if (viewer) { %>
+                  <button type="button" class="linklike" data-like-comment data-liked="<%= r.liked_by_me ? 1 : 0 %>">
+                    ♥ <span data-like-count><%= r.likes %></span>
+                  </button>
+                <% } else { %>
+                  <span class="likes-static">♥ <%= r.likes %></span>
+                <% } %>
+              </div>
+            </div>
+          </div>
+        <% }) %>
+        <% if (viewer) { %>
+          <form class="reply-form" data-reply-form data-parent="<%= c.id %>" hidden>
+            <textarea name="body" rows="2" maxlength="10000" placeholder="Responder..." required></textarea>
+            <button type="submit" class="btn btn-sm btn-outline">Enviar</button>
+          </form>
+        <% } %>
+      </div>
+    </div>
+  </article>
+<% }) %>

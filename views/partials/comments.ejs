@@ -1,0 +1,36 @@
+<%
+/* Seção de comentários reutilizável (obra ou capítulo).
+   target: 'novel' | 'chapter' — id: id do alvo */
+%>
+<section class="comments-section" data-comments
+         data-target="<%= target %>" data-target-id="<%= id %>" data-can-comment="<%= user ? 1 : 0 %>">
+  <div class="comments-head">
+    <h2>Comentários <span class="comment-total" data-comment-total>…</span></h2>
+    <div class="comment-sort" role="group" aria-label="Ordenar comentários">
+      <button type="button" data-sort-value="latest" class="sort-pill is-active" aria-pressed="true">Recentes</button>
+      <button type="button" data-sort-value="most-liked" class="sort-pill" aria-pressed="false">Curtidos</button>
+      <button type="button" data-sort-value="oldest" class="sort-pill" aria-pressed="false">Antigos</button>
+    </div>
+  </div>
+
+  <% if (user) { %>
+    <form class="comment-composer" data-comment-composer>
+      <div class="composer-avatar" aria-hidden="true"><%= user.display_name.slice(0, 1).toUpperCase() %></div>
+      <div class="composer-body">
+        <textarea name="body" rows="3" maxlength="10000" placeholder="Escreva um comentário..." required></textarea>
+        <div class="composer-actions">
+          <span class="composer-count" data-char-count>0 / 10000</span>
+          <button type="submit" class="btn btn-primary btn-sm">Comentar</button>
+        </div>
+      </div>
+    </form>
+  <% } else { %>
+    <p class="comments-login-note">
+      <a href="/login?next=<%= encodeURIComponent(path) %>">Entre na sua conta</a> para comentar.
+    </p>
+  <% } %>
+
+  <div class="comment-list" data-comment-list>
+    <p class="empty-note">Carregando comentários…</p>
+  </div>
+</section>

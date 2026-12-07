@@ -1,0 +1,26 @@
+{
+  "name": "evil-novel",
+  "version": "0.1.0",
+  "description": "Catálogo e leitor de livros reais com dados verificáveis do Project Gutenberg.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js",
+    "dev": "node --watch server.js",
+    "sync": "node sync.js",
+    "test": "node --test tests/*.test.js",
+    "test:live": "node --test tests/catalog-live.test.js",
+    "check": "node --check server.js && node --check public/js/app.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "ejs": "^3.1.10",
+    "express": "^4.22.3"
+  }
+}

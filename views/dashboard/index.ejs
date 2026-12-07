@@ -1,0 +1,52 @@
+<div class="container page dashboard">
+  <nav class="breadcrumb"><a href="/">Início</a> <span>/</span> <span class="current">Painel do autor</span></nav>
+  <div class="dash-head">
+    <h1>Painel do autor</h1>
+    <a class="btn btn-primary" href="/dashboard/works/new">+ Nova obra</a>
+  </div>
+
+  <div class="stat-row">
+    <div class="stat-card"><strong><%= works.length %></strong><span>obras</span></div>
+    <div class="stat-card"><strong><%= helpers.fmt(totals.chapters) %></strong><span>capítulos</span></div>
+    <div class="stat-card"><strong><%= helpers.fmt(totals.views) %></strong><span>visualizações</span></div>
+  </div>
+
+  <% if (!works.length) { %>
+    <div class="cta-box">
+      <h2>Publique sua primeira obra</h2>
+      <p>Crie a obra, defina gêneros e status, e comece a hospedar capítulos — em rascunho ou publicados.</p>
+      <a class="btn btn-primary" href="/dashboard/works/new">Criar obra</a>
+    </div>
+  <% } else { %>
+    <table class="data-table">
+      <thead>
+        <tr><th>Obra</th><th>Status</th><th>Capítulos</th><th>Views</th><th>Visibilidade</th><th>Atualizada</th><th></th></tr>
+      </thead>
+      <tbody>
+        <% works.forEach(w => { %>
+          <tr>
+            <td>
+              <a class="table-title" href="/dashboard/works/<%= w.id %>"><%= w.title %></a>
+              <small><%= w.type %> · <%= w.author_name %></small>
+            </td>
+            <td><span class="status-chip status-<%= w.status.toLowerCase() %>"><%= w.status %></span></td>
+            <td><%= helpers.fmt(w.chapterCount) %></td>
+            <td><%= helpers.fmt(w.views) %></td>
+            <td>
+              <form method="post" action="/dashboard/works/<%= w.id %>/toggle" class="inline-form">
+                <button class="badge <%= w.published ? 'badge-published' : 'badge-hidden' %>" type="submit" title="Alternar visibilidade">
+                  <%= w.published ? 'publicada' : 'oculta' %>
+                </button>
+              </form>
+            </td>
+            <td><%= helpers.timeAgo(w.updated_at) %></td>
+            <td class="table-actions">
+              <a class="btn btn-xs btn-outline" href="/dashboard/works/<%= w.id %>">Capítulos</a>
+              <a class="btn btn-xs btn-outline" href="/dashboard/works/<%= w.id %>/edit">Editar</a>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  <% } %>
+</div>

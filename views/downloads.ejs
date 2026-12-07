@@ -1,0 +1,40 @@
+<div class="container page">
+  <nav class="breadcrumb"><a href="/">Início</a> <span>/</span> <span class="current">Leituras hospedadas</span></nav>
+  <div class="dash-head">
+    <div>
+      <h1>Leituras hospedadas</h1>
+      <p class="result-count">Obras baixadas ficam no servidor até você concluir — então são excluídas para liberar espaço (<%= fmtBytes(totalSize) %> em uso agora).</p>
+    </div>
+  </div>
+
+  <% if (!rows.length) { %>
+    <p class="empty-note">Nenhuma obra hospedada. Abra uma obra no catálogo e use “⬇ Baixar para leitura hospedada”.</p>
+  <% } else { %>
+    <table class="data-table">
+      <thead><tr><th>Obra</th><th>Capítulos hospedados</th><th>Última leitura</th><th>Espaço</th><th>Ações</th></tr></thead>
+      <tbody>
+        <% rows.forEach(r => { %>
+          <tr>
+            <td>
+              <a class="table-title" href="/book/<%= r.slug %>"><%= r.title %></a>
+              <small><%= r.novel_status %> · baixada <%= helpers.timeAgo(r.created_at) %></small>
+            </td>
+            <td><%= r.files %> de <%= r.total_chapters %></td>
+            <td><%= r.last_chapter ? 'Cap. ' + r.last_chapter : '—' %></td>
+            <td><%= fmtBytes(r.size_bytes) %></td>
+            <td class="table-actions">
+              <% if (r.last_chapter) { %>
+                <a class="btn btn-xs btn-outline" href="/book/<%= r.slug %>/chapter-<%= r.last_chapter %>">Continuar</a>
+              <% } else { %>
+                <a class="btn btn-xs btn-outline" href="/book/<%= r.slug %>/chapter-1">Começar</a>
+              <% } %>
+              <button class="btn btn-xs btn-danger" data-finish-download data-novel-id="<%= r.novel_id %>"
+                      data-reload="1">Concluir e liberar espaço</button>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+    <p class="result-count">A cópia só é removida quando você confirma “Concluir e liberar espaço”. A obra e seu histórico continuam preservados.</p>
+  <% } %>
+</div>

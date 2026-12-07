@@ -1,0 +1,99 @@
+<% const featured = hot && hot.length ? hot[0] : null; %>
+<section class="hero">
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <span class="eyebrow"><span class="live-dot"></span> Acervo conectado a fontes bibliográficas abertas</span>
+      <h1>Histórias <em>reais.</em><br>Leitura do seu jeito.</h1>
+      <p class="hero-lead">Descubra livros com autoria e origem verificáveis. Salve favoritos, personalize sua leitura e retome de onde parou.</p>
+      <form class="hero-search" action="/search" role="search">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="search" name="keyword" placeholder="Título ou autor — ex.: Jane Austen" aria-label="Buscar título ou autor" required minlength="2">
+        <button class="btn btn-primary" type="submit">Explorar acervo</button>
+      </form>
+      <div class="hero-proof">
+        <span>✓ Metadados verificáveis</span><span>✓ Sem chave de API</span><span>✓ Leitura personalizável</span>
+      </div>
+    </div>
+    <div class="hero-showcase">
+      <% if (featured) { %>
+        <div class="showcase-orbit orbit-one"></div><div class="showcase-orbit orbit-two"></div>
+        <a class="featured-book" href="/book/<%= featured.slug %>">
+          <span class="featured-kicker">DESTAQUE DO ACERVO</span>
+          <div class="featured-cover">
+            <% if (featured.cover_url) { %><img src="<%= featured.cover_url %>" alt="Capa de <%= featured.title %>" data-cover-image><% } else { %><span class="cover-fallback"><%= featured.title.slice(0, 2).toUpperCase() %></span><% } %>
+            <span class="verified-seal">✓ Origem verificada</span>
+          </div>
+          <div class="featured-info">
+            <strong><%= featured.title %></strong>
+            <span><%= featured.author_name %></span>
+            <small>Conhecer esta obra <b>→</b></small>
+          </div>
+        </a>
+      <% } else { %>
+        <div class="featured-book featured-book--empty">
+          <span class="featured-kicker">ACERVO EM SINCRONIZAÇÃO</span>
+          <div class="empty-book-mark">EN</div>
+          <div class="featured-info"><strong>Novas histórias estão chegando</strong><span>A primeira sincronização acontece automaticamente.</span><small><a href="/search?keyword=Jane%20Austen&discover=1">Buscar um título agora →</a></small></div>
+        </div>
+      <% } %>
+    </div>
+  </div>
+  <div class="container hero-stats" aria-label="Números do acervo">
+    <div><strong><%= helpers.fmt(catalogStats.works) %></strong><span>obras catalogadas</span></div>
+    <div><strong><%= helpers.fmt(catalogStats.authors) %></strong><span>autores no acervo</span></div>
+    <div><strong><%= helpers.fmt(catalogStats.chapters) %></strong><span>capítulos para ler</span></div>
+    <div class="source-stat"><span>FONTE BIBLIOGRÁFICA</span><strong>Gutendex <small>+ Project Gutenberg</small></strong></div>
+  </div>
+</section>
+
+<% if (myDownloads && myDownloads.length) { %>
+  <section class="container home-section">
+    <div class="section-head"><div><span class="section-kicker">SUA ESTANTE</span><h2><a href="/downloads">Leituras hospedadas</a></h2></div><a class="see-all" href="/downloads">Gerenciar →</a></div>
+    <div class="continue-strip">
+      <% myDownloads.forEach(r => { %><a class="continue-card" href="/book/<%= r.slug %>"><% if (r.cover_url) { %><img src="<%= r.cover_url %>" alt="" loading="lazy"><% } %><span class="continue-info"><strong><%= r.title %></strong><small><%= r.files %> capítulos disponíveis · cópia privada</small></span><span class="continue-arrow">→</span></a><% }) %>
+    </div>
+  </section>
+<% } %>
+
+<% if (continueReading.length) { %>
+  <section class="container home-section continue-reading">
+    <div class="section-head"><div><span class="section-kicker">DE ONDE VOCÊ PAROU</span><h2>Continue lendo</h2></div></div>
+    <div class="continue-strip">
+      <% continueReading.forEach(r => { %><a class="continue-card" href="/book/<%= r.slug %>/chapter-<%= r.chapter_number %>"><% if (r.cover_url) { %><img src="<%= r.cover_url %>" alt="" loading="lazy"><% } %><span class="continue-info"><strong><%= r.title %></strong><small>Cap. <%= r.chapter_number %>: <%= r.chapter_title %></small></span><span class="continue-arrow">→</span></a><% }) %>
+    </div>
+  </section>
+<% } %>
+
+<% if (forYou && forYou.length) { %>
+  <section class="container home-section" id="foryou-section">
+    <div class="section-head"><div><span class="section-kicker">CURADORIA PESSOAL</span><h2>Para você</h2></div><button class="btn btn-xs btn-outline" data-user-sync>Atualizar recomendações</button></div>
+    <p class="result-count">Sugestões baseadas nas suas leituras, favoritos e preferências.</p>
+    <div id="foryou-cards"><%- include('partials/card-grid', { novels: forYou, showRank: false }) %></div>
+  </section>
+<% } %>
+
+<section class="container home-section" id="hot-section">
+  <div class="section-head">
+    <div><span class="section-kicker">DESTAQUES DA COMUNIDADE</span><h2><a href="/sort/hot">Em destaque</a></h2></div>
+    <select data-genre-filter="/ajax/hot-novels" data-target="#hot-cards" class="genre-select" aria-label="Filtrar destaques por gênero"><option value="all">Todos os gêneros</option><% allGenres.forEach(g => { %><option value="<%= g.slug %>"><%= g.name %></option><% }) %></select>
+  </div>
+  <div id="hot-cards"><%- include('partials/card-grid', { novels: hot, showRank: true }) %></div>
+</section>
+
+<section class="container home-section" id="latest-section">
+  <div class="section-head">
+    <div><span class="section-kicker">CHEGARAM RECENTEMENTE</span><h2><a href="/sort/updates">Novidades no catálogo</a></h2></div>
+    <a class="see-all" href="/sort/updates">Ver todo o acervo →</a>
+  </div>
+  <div id="latest-cards"><%- include('partials/card-grid', { novels: latest, showRank: false }) %></div>
+</section>
+
+<section class="container home-section publish-cta">
+  <div class="cta-box">
+    <span class="section-kicker">LEITURA SEM COMPLICAÇÃO</span>
+    <h2>Seu próximo livro começa com uma busca.</h2>
+    <p>Os dados vêm do <a href="https://gutendex.com" target="_blank" rel="noopener noreferrer">Gutendex</a> e da <a href="https://openlibrary.org" target="_blank" rel="noopener noreferrer">Open Library</a>; os textos em domínio público disponíveis são carregados do Project Gutenberg sob demanda. Você também pode publicar obras próprias com uma conta de autor.</p>
+    <div class="cta-actions"><a class="btn btn-primary" href="/sort/popular">Explorar o acervo</a><% if (!user) { %><a class="btn btn-outline" href="/register">Criar conta gratuita</a><% } else { %><a class="btn btn-outline" href="/preferences">Ajustar preferências</a><% } %></div>
+    <small class="provider-credit"><%= catalogProvider %> · títulos e autores não são gerados por IA</small>
+  </div>
+</section>

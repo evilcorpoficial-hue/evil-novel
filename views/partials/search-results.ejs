@@ -1,0 +1,14 @@
+<% if (!rows.length) { %>
+  <div class="search-empty">Nenhum resultado para "<%= keyword %>"</div>
+<% } else { %>
+  <% rows.forEach(n => { %>
+    <a class="search-result-item" href="/book/<%= n.slug %>">
+      <% if (n.cover_url) { %><img src="<%= n.cover_url %>" alt="" loading="lazy"><% } %>
+      <span class="sr-info">
+        <strong><%= n.title %></strong>
+        <small><%= n.author_name %> · <%= n.status %></small>
+      </span>
+    </a>
+  <% }) %>
+  <a class="search-result-more" href="/search?keyword=<%= encodeURIComponent(keyword) %>">Ver todos os resultados</a>
+<% } %>

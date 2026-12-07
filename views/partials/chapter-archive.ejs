@@ -1,0 +1,10 @@
+<ul class="archive-list">
+  <% chapters.forEach(c => { %>
+    <li>
+      <a href="/book/<%= novelSlug %>/chapter-<%= c.number %>" title="<%= c.title %>">
+        <span class="archive-bullet" aria-hidden="true"></span>
+        <span class="archive-text">Capítulo <%= c.number %>: <%= c.title %></span>
+      </a>
+    </li>
+  <% }) %>
+</ul>

@@ -1,0 +1,85 @@
+<div class="container page dashboard">
+  <nav class="breadcrumb">
+    <a href="/dashboard">Painel do autor</a> <span>/</span>
+    <span class="current"><%= novel && novel.id ? 'Editar obra' : 'Nova obra' %></span>
+  </nav>
+  <h1><%= novel && novel.id ? `Editar: ${novel.title}` : 'Nova obra' %></h1>
+
+  <% if (error) { %><p class="form-error"><%= error %></p><% } %>
+
+  <form class="work-form" method="post"
+        action="<%= novel && novel.id ? `/dashboard/works/${novel.id}/edit` : '/dashboard/works' %>">
+    <div class="form-grid">
+      <label class="span-2">Título *
+        <input type="text" name="title" required minlength="2" maxlength="200" value="<%= novel?.title || '' %>">
+      </label>
+      <label>Título alternativo
+        <input type="text" name="alt_title" maxlength="200" value="<%= novel?.alt_title || '' %>">
+      </label>
+      <label>Autor(a) exibido
+        <input type="text" name="author_name" maxlength="80" value="<%= novel?.author_name ?? user.display_name %>">
+        <small>Deixe como está para usar seu nome de exibição.</small>
+      </label>
+      <label>Artista
+        <input type="text" name="artist" maxlength="80" value="<%= novel?.artist || '' %>">
+      </label>
+
+      <fieldset class="span-2">
+        <legend>Classificação</legend>
+        <label>Status
+          <select name="status">
+            <% ['Ongoing','Completed','Hiatus','Dropped'].forEach(s => { %>
+              <option value="<%= s %>" <%= novel?.status === s ? 'selected' : '' %>><%= { Ongoing: 'Em andamento', Completed: 'Completa', Hiatus: 'Em hiato', Dropped: 'Abandonada' }[s] %></option>
+            <% }) %>
+          </select>
+        </label>
+        <label>Tipo
+          <select name="type">
+            <% ['Novel','Light Novel','Web Novel','Original'].forEach(t => { %>
+              <option value="<%= t %>" <%= novel?.type === t ? 'selected' : '' %>><%= t %></option>
+            <% }) %>
+          </select>
+        </label>
+        <label>Idioma
+          <select name="language">
+            <option value="pt" <%= novel?.language === 'pt' ? 'selected' : '' %>>Português</option>
+            <option value="en" <%= novel?.language === 'en' ? 'selected' : '' %>>Inglês</option>
+            <option value="es" <%= novel?.language === 'es' ? 'selected' : '' %>>Espanhol</option>
+          </select>
+        </label>
+      </fieldset>
+
+      <label class="span-2">Sinopse
+        <textarea name="description" rows="6" maxlength="5000"><%= novel?.description || '' %></textarea>
+      </label>
+
+      <label class="span-2">Capa — URL externa
+        <input type="url" name="cover_url" placeholder="https://..." value="<%= novel?.cover_url || '' %>">
+      </label>
+      <label class="span-2">Capa — enviar arquivo <small>(png/jpg/webp, máx. 3 MB)</small>
+        <input type="file" accept="image/*" data-cover-file>
+        <input type="hidden" name="cover_data" data-cover-data>
+        <img class="cover-preview" data-cover-preview src="<%= novel?.cover_url || '' %>" alt="" hidden>
+      </label>
+
+      <fieldset class="span-2">
+        <legend>Gêneros <small>(segure Ctrl para vários)</small></legend>
+        <select name="genres" multiple size="8" class="genre-multi">
+          <% allGenres.forEach(g => { %>
+            <option value="<%= g.id %>" <%= selectedGenres.includes(g.id) ? 'selected' : '' %>><%= g.name %></option>
+          <% }) %>
+        </select>
+      </fieldset>
+
+      <label class="check-row span-2">
+        <input type="checkbox" name="published" <%= !novel || novel.published ? 'checked' : '' %>>
+        Obra visível no catálogo público
+      </label>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Salvar obra</button>
+      <a class="btn btn-outline" href="/dashboard">Cancelar</a>
+    </div>
+  </form>
+</div>

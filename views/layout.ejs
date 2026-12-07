@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %></title>
+  <meta name="theme-color" content="#11100f">
+  <meta name="description" content="Evil Novel — descubra livros reais, salve favoritos e leia textos de domínio público com fontes verificáveis.">
+  <meta property="og:site_name" content="<%= site.name %>">
+  <meta property="og:title" content="<%= title %>">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css?v=9">
+  <link rel="stylesheet" href="/css/reader.css?v=9">
+</head>
+<body>
+  <a class="skip-link" href="#container">Ir para o conteúdo</a>
+  <div id="wrapper">
+    <%- include('header') %>
+    <main id="container" tabindex="-1"><%- body %></main>
+    <%- include('footer') %>
+  </div>
+  <div class="toast" data-toast role="status" aria-live="polite" hidden></div>
+  <script src="/js/app.js?v=9" defer></script>
+</body>
+</html>

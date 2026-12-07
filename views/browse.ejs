@@ -1,0 +1,18 @@
+<div class="container page">
+  <nav class="breadcrumb" aria-label="Trilha"><a href="/">Início</a><span>/</span><span class="current"><%= heading %></span></nav>
+  <div class="browse-head">
+    <div><span class="section-kicker">EXPLORE O ACERVO</span><h1><%= heading %></h1></div>
+    <form class="browse-filters" method="get" action="<%= basePath %>">
+      <input type="hidden" name="keyword" value="<%= typeof keyword !== 'undefined' ? keyword : '' %>">
+      <label>Gênero:<select name="genre" onchange="this.form.submit()"><option value="all" <%= genre === 'all' ? 'selected' : '' %>>Todos</option><% allGenres.forEach(g => { %><option value="<%= g.slug %>" <%= genre === g.slug ? 'selected' : '' %>><%= g.name %></option><% }) %></select></label>
+      <% if (sort !== 'search' && basePath.startsWith('/sort')) { %><label>Ordenar:<select name="sort" disabled><option selected><%= { updates: 'Atualização', hot: 'Popularidade na fonte', complete: 'Visualizações (completas)', popular: 'Popularidade' }[sort] %></option></select></label><% } %>
+    </form>
+  </div>
+  <% if (typeof discoveryError !== 'undefined' && discoveryError) { %><div class="form-error" role="alert"><%= discoveryError %></div><% } %>
+  <% if (typeof imported !== 'undefined' && imported > 0) { %><div class="form-success" role="status"><%= imported %> obra(s) reais foram adicionadas ao acervo a partir da fonte oficial.</div><% } %>
+  <% if (typeof keyword !== 'undefined' && keyword) { %>
+    <div class="search-summary"><p class="result-count"><%= helpers.fmt(total) %> resultado(s) no acervo para “<%= keyword %>”</p><a class="btn btn-sm btn-outline" href="/search?keyword=<%= encodeURIComponent(keyword) %>&discover=1">Buscar mais na fonte oficial ↗</a></div>
+  <% } else { %><p class="result-count"><%= helpers.fmt(total) %> obra(s)</p><% } %>
+  <%- include('partials/card-grid', { novels, showRank: false }) %>
+  <% if (pages > 1) { %><nav class="pagination" aria-label="Paginação"><% if (page > 1) { %><a class="page-btn" href="<%= basePath %>?<%= new URLSearchParams({ ...(genre !== 'all' ? { genre } : {}), ...(typeof keyword !== 'undefined' && keyword ? { keyword } : {}), page: page - 1 }) %>">‹ Anterior</a><% } %><span class="page-indicator">Página <%= page %> de <%= pages %></span><% if (page < pages) { %><a class="page-btn" href="<%= basePath %>?<%= new URLSearchParams({ ...(genre !== 'all' ? { genre } : {}), ...(typeof keyword !== 'undefined' && keyword ? { keyword } : {}), page: page + 1 }) %>">Próxima ›</a><% } %></nav><% } %>
+</div>

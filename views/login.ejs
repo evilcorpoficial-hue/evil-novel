@@ -1,0 +1,17 @@
+<div class="container auth-page">
+  <div class="auth-card">
+    <h1>Entrar</h1>
+    <% if (error) { %><p class="form-error"><%= error %></p><% } %>
+    <form method="post" action="/login" class="auth-form">
+      <input type="hidden" name="next" value="<%= next %>">
+      <label>E-mail
+        <input type="email" name="email" required autocomplete="email" autofocus>
+      </label>
+      <label>Senha
+        <input type="password" name="password" required autocomplete="current-password">
+      </label>
+      <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+    </form>
+    <p class="auth-alt">Não tem conta? <a href="/register?role=author">Criar conta de autor</a> · <a href="/register">conta de leitor</a></p>
+  </div>
+</div>

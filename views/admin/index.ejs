@@ -1,0 +1,130 @@
+<div class="container page dashboard">
+  <nav class="breadcrumb"><a href="/">Início</a> <span>/</span> <span class="current">Administração</span></nav>
+  <h1>Administração</h1>
+
+  <div class="stat-row">
+    <div class="stat-card"><strong><%= helpers.fmt(stats.users) %></strong><span>usuários</span></div>
+    <div class="stat-card"><strong><%= helpers.fmt(stats.novels) %></strong><span>obras (<%= helpers.fmt(stats.published) %> visíveis)</span></div>
+    <div class="stat-card"><strong><%= helpers.fmt(stats.chapters) %></strong><span>capítulos (<%= helpers.fmt(stats.drafts) %> rascunhos)</span></div>
+    <div class="stat-card"><strong><%= helpers.fmt(stats.comments) %></strong><span>comentários</span></div>
+    <div class="stat-card"><strong><%= helpers.fmt(stats.reports) %></strong><span>denúncias</span></div>
+  </div>
+
+  <section class="admin-section">
+    <h2>Sincronização de descoberta (API)</h2>
+    <% if (configWarnings && configWarnings.length) { %>
+      <ul class="config-warnings">
+        <% configWarnings.forEach(w => { %><li>⚠ <%= w %></li><% }) %>
+      </ul>
+    <% } %>
+    <div class="sync-panel">
+      <div class="sync-item"><span>Última execução</span><strong><%= sync.last_run || 'nunca' %></strong></div>
+      <div class="sync-item"><span>Próxima (12h)</span><strong><%= sync.next_run ? new Date(sync.next_run).toLocaleString('pt-BR') : '—' %></strong></div>
+      <div class="sync-item"><span>Status</span><strong class="<%= sync.last_status === 'ok' ? 'status-ok' : 'status-bad' %>"><%= sync.last_status %></strong></div>
+      <div class="sync-item"><span>Obras adicionadas</span><strong><%= sync.works_added %></strong></div>
+      <div class="sync-item"><span>Capítulos novos</span><strong><%= sync.chapters_added %></strong></div>
+      <div class="sync-item"><span>Espaço em downloads</span><strong><%= (downloadsSize / (1024*1024)).toFixed(1) %> MB</strong></div>
+      <form method="post" action="/admin/sync-now" class="inline-form">
+        <button class="btn btn-sm btn-primary" type="submit">Sincronizar agora</button>
+      </form>
+    </div>
+    <% if (sync.message) { %><p class="result-count"><%= sync.message %></p><% } %>
+
+    <div class="integration-tools">
+      <form method="post" action="/admin/search-test" class="inline-form admin-genre-form">
+        <input type="text" name="q" placeholder="Testar busca da API (ex.: isekai com anti-herói)" required minlength="2">
+        <input type="number" name="limit" value="4" min="1" max="8" style="width:64px">
+        <button class="btn btn-sm btn-outline" type="submit">Testar busca</button>
+      </form>
+      <form method="post" action="/admin/integration-check" class="inline-form">
+        <button class="btn btn-sm btn-outline" type="submit" title="Envia ao modelo: método HTTP, parâmetros, autenticação e JSON do importador">Diagnóstico da integração</button>
+      </form>
+      <% if (catalogMode === 'ai') { %><a class="btn btn-sm btn-outline" href="/api/models" target="_blank" rel="noopener noreferrer">Ver modelos da API (JSON)</a><% } else { %><a class="btn btn-sm btn-outline" href="/api/search?q=Jane%20Austen" target="_blank" rel="noopener noreferrer">Ver API de títulos (JSON)</a><% } %>
+    </div>
+    <p class="result-count">Modelo em uso: <%= aiModelInfo %> — contrato da integração em <code>INTEGRACAO-API.md</code>.</p>
+  </section>
+
+  <section class="admin-section">
+    <h2>Log de descoberta <small>(data/logs/discovery.log — últimas 30 entradas)</small></h2>
+    <% if (!logs.length) { %>
+      <p class="empty-note">Nenhum registro ainda. O sincronizador roda na inicialização e a cada 12h.</p>
+    <% } else { %>
+      <div class="log-list">
+        <% logs.forEach(l => { %>
+          <div class="log-line log-<%= l.level %>">
+            <time><%= l.ts ? new Date(l.ts).toLocaleString('pt-BR') : '?' %></time>
+            <span class="log-op"><%= l.op || '?' %></span>
+            <% if (l.httpStatus) { %><span class="badge badge-hidden"><%= l.httpStatus %></span><% } %>
+            <span class="log-msg"><%= l.message || JSON.stringify(l).slice(0, 160) %></span>
+            <% if (l.hint) { %><em class="log-hint">→ <%= l.hint %></em><% } %>
+          </div>
+        <% }) %>
+      </div>
+    <% } %>
+  </section>
+
+  <section class="admin-section">
+    <h2>Gêneros</h2>
+    <form method="post" action="/admin/genres" class="inline-form admin-genre-form">
+      <input type="text" name="name" placeholder="Novo gênero (ex.: Fantasia)" required minlength="2">
+      <button class="btn btn-sm btn-primary" type="submit">Adicionar</button>
+    </form>
+    <div class="genre-tags">
+      <% allGenres.forEach(g => { %>
+        <form method="post" action="/admin/genres/<%= g.id %>/delete" class="inline-form" data-confirm="Remover o gênero <%= g.name %>?">
+          <span class="genre-tag genre-tag--removable"><%= g.name %><button type="submit" aria-label="Remover">×</button></span>
+        </form>
+      <% }) %>
+    </div>
+  </section>
+
+  <section class="admin-section">
+    <h2>Obras (últimas 100)</h2>
+    <table class="data-table">
+      <thead><tr><th>Obra</th><th>Autor da conta</th><th>Capítulos</th><th>Views</th><th>Visibilidade</th><th>Ações</th></tr></thead>
+      <tbody>
+        <% works.forEach(w => { %>
+          <tr>
+            <td><a class="table-title" href="/book/<%= w.slug %>"><%= w.title %></a><small><%= w.author_name %></small></td>
+            <td><%= ownerMap[w.owner_id] || '—' %></td>
+            <td><%= helpers.fmt(w.chapterCount) %></td>
+            <td><%= helpers.fmt(w.views) %></td>
+            <td><%= w.published ? 'visível' : 'oculta' %></td>
+            <td class="table-actions">
+              <% if (w.published) { %>
+                <form method="post" action="/admin/novels/<%= w.id %>/unpublish" class="inline-form"><button class="btn btn-xs btn-outline" type="submit">Ocultar</button></form>
+              <% } else { %>
+                <form method="post" action="/admin/novels/<%= w.id %>/publish" class="inline-form"><button class="btn btn-xs btn-primary" type="submit">Publicar</button></form>
+              <% } %>
+              <form method="post" action="/admin/novels/<%= w.id %>/delete" class="inline-form" data-confirm="Excluir <%= w.title %> e todos os capítulos?">
+                <button class="btn btn-xs btn-danger" type="submit">Excluir</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="admin-section">
+    <h2>Denúncias recentes de capítulos</h2>
+    <% if (!reports.length) { %>
+      <p class="empty-note">Nenhuma denúncia registrada.</p>
+    <% } else { %>
+      <table class="data-table">
+        <thead><tr><th>Obra</th><th>Capítulo</th><th>Motivo</th><th>Detalhe</th><th>Quando</th></tr></thead>
+        <tbody>
+          <% reports.forEach(r => { %>
+            <tr>
+              <td><a href="/book/<%= r.novel_slug %>"><%= r.novel_title %></a></td>
+              <td><%= r.chapter_number %> — <%= r.chapter_title %></td>
+              <td><%= r.reason %></td>
+              <td><%= r.detail || '—' %></td>
+              <td><%= helpers.timeAgo(r.created_at) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    <% } %>
+  </section>
+</div>

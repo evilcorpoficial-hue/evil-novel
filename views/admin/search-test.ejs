@@ -1,0 +1,49 @@
+<div class="container page">
+  <nav class="breadcrumb"><a href="/admin">Administração</a> <span>/</span> <span class="current">Diagnóstico da API</span></nav>
+  <h1><%= diagnostic ? 'Diagnóstico da integração' : `Teste de busca: “${q}”` %></h1>
+
+  <% if (typeof provider !== 'undefined' && provider) { %>
+    <p class="result-count">Fonte consultada: <strong><%= provider %></strong> — títulos com identificador e URL de origem.</p>
+  <% } %>
+
+  <% if (error) { %><p class="form-error"><%= error %></p><% } %>
+
+  <% if (diagnostic) { %>
+    <section class="admin-section">
+      <h2>Mensagem enviada ao modelo</h2>
+      <blockquote class="diag-message">“<%= q %>”</blockquote>
+      <h2>Resposta do modelo</h2>
+      <pre class="diag-response"><%= diagnostic %></pre>
+      <p class="result-count">O contrato real da integração está documentado em <code>INTEGRACAO-API.md</code>.</p>
+    </section>
+  <% } %>
+
+  <% if (results) { %>
+    <section class="admin-section">
+      <h2>Resultados normalizados (formato do importador) — <%= results.length %> obra(s)</h2>
+      <% if (!results.length) { %>
+        <p class="empty-note">A consulta não retornou obras.</p>
+      <% } else { %>
+        <div class="test-results">
+          <% results.forEach(w => { %>
+            <div class="test-result">
+              <strong><%= w.title %></strong>
+              <% if (w.is_adult) { %><span class="adult-chip" style="position:static">18+</span><% } %>
+              <small><%= w.author %> · <%= w.type %> · <%= w.status %></small>
+              <p><%= w.description %></p>
+              <div class="genre-tags">
+                <% (w.genres || []).forEach(g => { %><span class="genre-tag"><%= g %></span><% }) %>
+              </div>
+              <% if (w.source_url) { %><small>Fonte: <a href="<%= w.source_url %>" target="_blank" rel="noopener noreferrer"><%= w.source_url %></a></small><% } %>
+            </div>
+          <% }) %>
+        </div>
+        <p class="result-count">Estes resultados são apenas diagnóstico — nada foi importado. O catálogo é abastecido pelo ciclo de 12h ou por “Sincronizar agora”.</p>
+      <% } %>
+    </section>
+  <% } %>
+
+  <div class="form-actions">
+    <a class="btn btn-outline" href="/admin">← Voltar ao painel</a>
+  </div>
+</div>

@@ -1,0 +1,23 @@
+<div class="container auth-page">
+  <div class="auth-card">
+    <h1>Configurações da conta</h1>
+    <% if (saved) { %><p class="form-success">Alterações salvas.</p><% } %>
+    <% if (error) { %><p class="form-error"><%= error %></p><% } %>
+    <form method="post" action="/profile" class="auth-form">
+      <label>Nome de exibição
+        <input type="text" name="display_name" required minlength="2" maxlength="40" value="<%= user.display_name %>">
+      </label>
+      <fieldset>
+        <legend>Trocar senha <small>(opcional)</small></legend>
+        <label>Senha atual
+          <input type="password" name="current_password" autocomplete="current-password">
+        </label>
+        <label>Nova senha <small>(mín. 6)</small>
+          <input type="password" name="new_password" minlength="6" autocomplete="new-password">
+        </label>
+      </fieldset>
+      <button type="submit" class="btn btn-primary btn-block">Salvar</button>
+    </form>
+    <p class="auth-alt">Tipo de conta: <strong><%= user.role %></strong>. Autores acessam o <a href="/dashboard">painel de publicação</a>.</p>
+  </div>
+</div>

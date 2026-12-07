@@ -1,0 +1,61 @@
+<div class="container page">
+  <nav class="breadcrumb"><a href="/">Início</a> <span>/</span> <span class="current">Preferências</span></nav>
+  <h1>Preferências de descoberta</h1>
+  <p class="result-count">
+    O algoritmo combina estas escolhas com o seu comportamento (biblioteca, histórico de leitura,
+    avaliações e downloads) para orientar as buscas da API a cada 12h.
+  </p>
+
+  <% if (saved) { %><p class="form-success">Preferências salvas — as próximas sincronizações vão usá-las.</p><% } %>
+  <% if (error) { %><p class="form-error"><%= error %></p><% } %>
+
+  <form method="post" action="/preferences" class="work-form">
+    <div class="form-grid">
+      <fieldset class="span-2">
+        <legend>Gêneros favoritos <small>(segure Ctrl para vários — pesam 3x no algoritmo)</small></legend>
+        <select name="genres" multiple size="10" class="genre-multi">
+          <% allGenres.forEach(g => { %>
+            <option value="<%= g.slug %>" <%= pref.genres.includes(g.slug) ? 'selected' : '' %>><%= g.name %></option>
+          <% }) %>
+        </select>
+      </fieldset>
+
+      <label class="span-2">Palavras-chave de interesse
+        <input type="text" name="keywords" maxlength="300"
+               placeholder="ex.: anti-herói, magia antiga, cultivo, terror psicológico"
+               value="<%= pref.keywords.join(', ') %>">
+        <small>Separadas por vírgula; somam 5 pontos quando aparecem no título/sinopse.</small>
+      </label>
+
+      <fieldset class="span-2">
+        <legend>Conteúdo adulto</legend>
+        <label class="check-row">
+          <input type="checkbox" name="allow_adult" <%= pref.allowAdult !== false ? 'checked' : '' %>>
+          Incluir obras +18 nas recomendações e buscas do meu perfil <small>(padrão: ligado)</small>
+        </label>
+        <p class="result-count">Todas as obras — inclusive +18 — estão sempre visíveis no catálogo, sem verificação
+        de idade. Este ajuste afeta apenas as <em>recomendações algorítmicas</em> e as buscas do seu perfil:
+        desligue para que o algoritmo priorize apenas obras não marcadas como +18.</p>
+      </fieldset>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Salvar preferências</button>
+      <button type="button" class="btn btn-outline" data-user-sync>Atualizar recomendações agora</button>
+    </div>
+  </form>
+
+  <section class="admin-section">
+    <h2>Perfil detectado pelo algoritmo</h2>
+    <% if (!profile.weights.length) { %>
+      <p class="empty-note">Ainda sem sinais: salve obras na biblioteca, leia ou avalie para o algoritmo aprender seus gostos.</p>
+    <% } else { %>
+      <div class="genre-tags">
+        <% profile.weights.slice(0, 18).forEach(w => { %>
+          <span class="genre-tag"><%= w.name %> <small>· peso <%= w.weight %></small></span>
+        <% }) %>
+      </div>
+      <p class="result-count">Pesos = hits implícitos (biblioteca/histórico/avaliações/downloads) + 3 por gênero favorito.</p>
+    <% } %>
+  </section>
+</div>

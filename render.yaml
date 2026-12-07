@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: evil-novel
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 24.19.0
+      - key: NODE_ENV
+        value: production
+      - key: SITE_NAME
+        value: Evil Novel
+      - key: CATALOG_PROVIDER
+        value: gutendex
+      - key: CATALOG_API_URL
+        value: https://gutendex.com/books
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SEED_DEMO_USERS
+        value: "false"

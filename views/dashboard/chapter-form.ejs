@@ -1,0 +1,36 @@
+<div class="container page dashboard">
+  <nav class="breadcrumb">
+    <a href="/dashboard">Painel do autor</a> <span>/</span>
+    <a href="/dashboard/works/<%= novel.id %>"><%= novel.title %></a> <span>/</span>
+    <span class="current"><%= chapter && chapter.id ? `Editar capítulo ${chapter.number}` : 'Novo capítulo' %></span>
+  </nav>
+  <h1><%= chapter && chapter.id ? `Editar capítulo ${chapter.number}` : `Novo capítulo (nº ${nextNumber})` %></h1>
+
+  <% if (error) { %><p class="form-error"><%= error %></p><% } %>
+
+  <form class="chapter-editor" method="post"
+        action="<%= chapter && chapter.id ? `/dashboard/works/${novel.id}/chapters/${chapter.id}/edit` : `/dashboard/works/${novel.id}/chapters` %>">
+    <div class="form-grid">
+      <label>Número do capítulo *
+        <input type="number" name="number" step="0.1" min="0.1" required value="<%= chapter ? chapter.number : nextNumber %>">
+      </label>
+      <label class="span-2">Título *
+        <input type="text" name="title" required maxlength="200" value="<%= chapter?.title || '' %>">
+      </label>
+      <label class="span-2">Conteúdo * <small>(linhas em branco separam parágrafos)</small>
+        <textarea name="content" rows="20" required
+                  placeholder="Era uma noite escura e silenciosa...&#10;&#10;O vento soprava entre as torres..."><%= chapter?.content || '' %></textarea>
+      </label>
+      <label class="span-2">Situação
+        <select name="status">
+          <option value="published" <%= !chapter || chapter.status === 'published' ? 'selected' : '' %>>Publicado — visível para leitores</option>
+          <option value="draft" <%= chapter?.status === 'draft' ? 'selected' : '' %>>Rascunho — só você vê</option>
+        </select>
+      </label>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Salvar capítulo</button>
+      <a class="btn btn-outline" href="/dashboard/works/<%= novel.id %>">Cancelar</a>
+    </div>
+  </form>
+</div>

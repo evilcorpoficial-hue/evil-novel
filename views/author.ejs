@@ -1,0 +1,20 @@
+<div class="container page">
+  <nav class="breadcrumb" aria-label="Trilha">
+    <a href="/">Início</a> <span>/</span> <span class="current"><%= author %></span>
+  </nav>
+  <div class="author-head">
+    <span class="author-avatar" aria-hidden="true"><%= author.slice(0, 1).toUpperCase() %></span>
+    <div>
+      <h1><%= author %></h1>
+      <p class="result-count"><%= helpers.fmt(total) %> obra(s) publicada(s)</p>
+    </div>
+  </div>
+  <%- include('partials/card-grid', { novels }) %>
+  <% if (pages > 1) { %>
+    <nav class="pagination">
+      <% if (page > 1) { %><a class="page-btn" href="/author/<%= encodeURIComponent(author) %>?page=<%= page - 1 %>">‹ Anterior</a><% } %>
+      <span class="page-indicator">Página <%= page %> de <%= pages %></span>
+      <% if (page < pages) { %><a class="page-btn" href="/author/<%= encodeURIComponent(author) %>?page=<%= page + 1 %>">Próxima ›</a><% } %>
+    </nav>
+  <% } %>
+</div>

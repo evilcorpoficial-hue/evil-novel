@@ -1,0 +1,59 @@
+<%
+  const shareUrl = '/book/' + novel.slug;
+  const canLoadPublicText = String(novel.source_id || '').startsWith('gutenberg:');
+  const sourceName = canLoadPublicText ? 'Project Gutenberg' : String(novel.source_id || '').startsWith('openlibrary:') ? 'Open Library' : 'Fonte oficial';
+  const safeSourceUrl = helpers.safeUrl(novel.source_url);
+%>
+<div class="container page">
+  <% if (!novel.published) { %><div class="preview-banner"><strong>Pré-visualização</strong> — esta obra está oculta e só é visível para você e para a administração.</div><% } %>
+  <nav class="breadcrumb" aria-label="Trilha"><a href="/">Início</a><span>/</span><% genres.slice(0, 1).forEach(g => { %><a href="/genres/<%= g.slug %>"><%= g.name %></a><span>/</span><% }) %><span class="current"><%= novel.title %></span></nav>
+  <div class="book-layout"><div class="book-main"><div class="book-header">
+    <div class="book-cover"><% if (novel.cover_url) { %><img src="<%= novel.cover_url %>" alt="Capa de <%= novel.title %>" data-cover-image><% } else { %><span class="cover-fallback cover-fallback--lg"><%= novel.title.slice(0, 2).toUpperCase() %></span><% } %></div>
+    <div class="book-intro">
+      <span class="section-kicker"><%= novel.source === 'api' ? 'OBRA COM FONTE VERIFICÁVEL' : 'PUBLICAÇÃO INDEPENDENTE' %></span>
+      <h1><%= novel.title %><% if (novel.is_adult) { %><span class="adult-badge" title="Conteúdo adulto">18+</span><% } %></h1>
+      <% if (novel.alt_title) { %><p class="alt-title"><em><%= novel.alt_title %></em></p><% } %>
+      <div class="rate-info">
+        <div class="rate-stars" data-rate-widget data-novel-id="<%= novel.id %>" data-my-rating="<%= myRating %>"><div class="stars" role="img" aria-label="Média <%= stats.ratingAvg %> de 10"><div class="stars-fill" data-stars-fill style="width: <%= (stats.ratingAvg / 10) * 100 %>%"></div><% if (user) { %><div class="stars-input" data-stars-input><% for (let i = 1; i <= 10; i++) { %><button type="button" data-star="<%= i %>" aria-label="Avaliar com <%= i %>"></button><% } %></div><% } %></div><span class="rate-text" data-rate-text><strong><%= stats.ratingAvg || '—' %></strong>/10 · <%= helpers.fmt(stats.ratingCount) %> avaliações</span></div>
+        <span class="meta-sep">·</span><a href="#comments" class="comments-jump"><%= helpers.fmt(commentsTotal || 0) %> comentários</a>
+        <span class="readers-now" data-readers-now data-novel-id="<%= novel.id %>" hidden></span>
+      </div>
+      <ul class="book-meta">
+        <li><span class="meta-label">Autor:</span><a href="/author/<%= encodeURIComponent(novel.author_name) %>"><%= novel.author_name %></a></li>
+        <% if (novel.artist) { %><li><span class="meta-label">Artista:</span><%= novel.artist %></li><% } %>
+        <li class="genre-row"><span class="meta-label">Gêneros:</span><% genres.forEach(g => { %><a class="genre-tag" href="/genres/<%= g.slug %>"><%= g.name %></a><% }) %></li>
+        <li><span class="meta-label">Status:</span><span class="status-chip status-<%= novel.status.toLowerCase() %>"><%= novel.status === 'Completed' ? 'Completa' : novel.status %></span></li>
+        <li><span class="meta-label">Formato:</span><%= novel.type === 'Novel' ? 'Livro / Novel' : novel.type %></li>
+        <li><span class="meta-label">Capítulos:</span><%= helpers.fmt(stats.chapterCount) %></li>
+        <li><span class="meta-label">Idioma:</span><%= String(novel.language || '—').toUpperCase() %></li>
+        <% if (safeSourceUrl) { %><li><span class="meta-label">Fonte:</span><a href="<%= safeSourceUrl %>" target="_blank" rel="noopener noreferrer"><%= sourceName %> ↗</a></li><% } %>
+      </ul>
+      <div class="book-actions">
+        <% if (first) { %><a class="btn btn-primary btn-read" href="/book/<%= novel.slug %>/chapter-<%= first.number %>">Ler agora <span>→</span></a><% } else if (canLoadPublicText) { %><a class="btn btn-primary btn-read" href="/book/<%= novel.slug %>/chapter-1">Preparar leitura <span>→</span></a><% } %>
+        <% if (last && last.number !== first?.number) { %><a class="btn btn-outline" href="/book/<%= novel.slug %>/chapter-<%= last.number %>">Último capítulo</a><% } %>
+        <button class="btn <%= bookmarked ? 'btn-success' : 'btn-outline' %>" data-bookmark data-novel-id="<%= novel.id %>" data-bookmarked="<%= bookmarked ? 1 : 0 %>"><span data-bookmark-label><%= bookmarked ? '✓ Na biblioteca' : '+ Minha biblioteca' %></span></button>
+      </div>
+      <div class="hosting-panel" data-hosting-panel>
+        <% if (!stats.chapterCount) { %>
+          <p class="hosting-note"><%= canLoadPublicText ? 'O texto em domínio público será carregado da fonte oficial quando você abrir “Preparar leitura”.' : 'Esta obra ainda não tem capítulos publicados.' %></p>
+        <% } else if (!user) { %>
+          <p class="hosting-note"><a href="/login?next=<%= encodeURIComponent('/book/' + novel.slug) %>">Entre</a> para manter uma cópia privada dos capítulos enquanto lê. Ela só é removida quando você concluir manualmente.</p>
+        <% } else if (myDownload) { %>
+          <p class="hosting-note hosting-note--active"><strong>Cópia privada disponível</strong> — <%= myDownload.files %> capítulos hospedados para você.</p>
+          <button class="btn btn-sm btn-danger" data-finish-download data-novel-id="<%= novel.id %>">Concluir e liberar espaço</button>
+        <% } else { %>
+          <p class="hosting-note">Baixe os capítulos para sua área e continue a leitura de onde parou.</p>
+          <button class="btn btn-sm btn-outline" data-download data-novel-id="<%= novel.id %>"><span data-download-label>⬇ Baixar para leitura hospedada</span></button>
+        <% } %>
+      </div>
+      <div class="book-share"><span>Compartilhar:</span><a class="btn btn-xs btn-outline" href="https://www.facebook.com/sharer/sharer.php?u=<%= encodeURIComponent(shareAbsoluteUrl) %>" target="_blank" rel="noopener noreferrer">Facebook</a><a class="btn btn-xs btn-outline" href="https://twitter.com/intent/tweet?url=<%= encodeURIComponent(shareAbsoluteUrl) %>&text=<%= encodeURIComponent(novel.title) %>" target="_blank" rel="noopener noreferrer">X</a><button class="btn btn-xs btn-outline" data-share-copy data-share-url="<%= shareAbsoluteUrl %>">Copiar link</button></div>
+    </div>
+  </div>
+  <section class="book-desc"><h2>Sinopse</h2><div class="desc-text" data-desc><%= novel.description || 'A fonte não forneceu uma sinopse para esta obra. Consulte a ficha oficial para mais informações.' %></div></section>
+  <% if (stats.chapterCount) { %>
+    <section class="book-chapters"><div class="section-head"><div><span class="section-kicker">LEIA ONLINE</span><h2>Capítulos <small>(<%= helpers.fmt(stats.chapterCount) %>)</small></h2></div><button class="btn btn-xs btn-outline" data-archive-toggle data-novel-slug="<%= novel.slug %>" data-order="desc">Mostrar lista completa</button></div><ul class="archive-list"><% firstChapters.forEach(c => { %><li><a href="/book/<%= novel.slug %>/chapter-<%= c.number %>"><span class="archive-bullet" aria-hidden="true"></span><span class="archive-text">Capítulo <%= c.number %>: <%= c.title %></span></a></li><% }) %></ul><div data-archive-container hidden></div></section>
+  <% } %>
+  <% if (byAuthor.length) { %><section class="related"><h2>Outras obras de <%= novel.author_name %></h2><%- include('partials/card-grid', { novels: byAuthor, showRank: false }) %></section><% } %>
+  <% if (related.length) { %><section class="related"><h2>Você também pode gostar</h2><%- include('partials/card-grid', { novels: related, showRank: false }) %></section><% } %>
+  <a id="comments"></a><%- include('partials/comments', { target: 'novel', id: novel.id, commentsTotal: stats.commentCount || 0 }) %>
+</div></div></div>

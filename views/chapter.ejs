@@ -1,0 +1,144 @@
+<div class="reader-page" data-reader-page data-novel-id="<%= novel.id %>" data-chapter-id="<%= chapter.id %>">
+  <div class="container reader-head">
+    <nav class="breadcrumb" aria-label="Trilha">
+      <a href="/">Início</a> <span>/</span>
+      <a href="/book/<%= novel.slug %>"><%= novel.title %></a> <span>/</span>
+      <span class="current">Capítulo <%= chapter.number %></span>
+    </nav>
+    <h1 class="chapter-title">Capítulo <%= chapter.number %>: <%= chapter.title %></h1>
+    <div class="chapter-sub">
+      <span><%= novel.title %></span>
+      <span class="meta-sep">·</span>
+      <span><%= helpers.fmt(chapter.views) %> leituras</span>
+      <span class="readers-now" data-readers-now data-novel-id="<%= novel.id %>" hidden></span>
+    </div>
+  </div>
+
+  <div class="reader-nav">
+    <div class="container reader-nav-inner">
+      <a class="btn btn-sm btn-outline <%= prev ? '' : 'is-disabled' %>"
+         <%= prev ? `href="/book/${novel.slug}/chapter-${prev.number}"` : 'aria-disabled="true"' %>
+         data-chapter-nav="prev">‹ Anterior</a>
+
+      <div class="chapter-jump">
+        <select data-chapter-jump aria-label="Ir para capítulo">
+          <% chapterList.forEach(c => { %>
+            <option value="<%= c.number %>" <%= c.number === chapter.number ? 'selected' : '' %>>Capítulo <%= c.number %>: <%= c.title %></option>
+          <% }) %>
+        </select>
+      </div>
+
+      <a class="btn btn-sm btn-outline <%= next ? '' : 'is-disabled' %>"
+         <%= next ? `href="/book/${novel.slug}/chapter-${next.number}"` : 'aria-disabled="true"' %>
+         data-chapter-nav="next">Próxima ›</a>
+    </div>
+  </div>
+
+  <div class="reader-body theme-<%= 'default' %>" data-reader-body>
+    <div class="reader-content" data-reader-content>
+      <% chapter.content.split(/\n{2,}/).filter(p => p.trim()).forEach(p => { %>
+        <p><%- helpers.esc(p.trim()).replace(/\n/g, '<br>') %></p>
+      <% }) %>
+    </div>
+
+    <div class="reader-footer container">
+      <div class="reader-actions">
+        <% if (user) { %>
+          <button type="button" class="btn btn-xs btn-outline" data-report-chapter data-chapter-id="<%= chapter.id %>">Reportar problema</button>
+        <% } %>
+        <a class="btn btn-xs btn-outline" href="/book/<%= novel.slug %>">Voltar à obra</a>
+      </div>
+
+      <div class="reader-end-nav">
+        <% if (prev) { %><a class="btn btn-sm btn-outline" href="/book/<%= novel.slug %>/chapter-<%= prev.number %>">‹ Cap. anterior</a><% } %>
+        <% if (next) { %><a class="btn btn-sm btn-primary" href="/book/<%= novel.slug %>/chapter-<%= next.number %>">Próximo capítulo ›</a>
+        <% } else { %><span class="end-note">Você está no capítulo mais recente.</span><% } %>
+      </div>
+      <% if (downloadJustFinished) { %>
+        <p class="finish-note">✓ Leitura concluída — a cópia hospedada desta obra foi excluída do servidor para liberar espaço.</p>
+      <% } %>
+      <p class="hotkey-hint">Dica: use as teclas <kbd>A</kbd> e <kbd>D</kbd> para navegar entre capítulos.</p>
+    </div>
+  </div>
+
+  <div class="container reader-comments">
+    <%- include('partials/comments', { target: 'chapter', id: chapter.id, commentsTotal: 0 }) %>
+  </div>
+</div>
+
+<!-- Configurações do leitor (persistentes via localStorage) -->
+<div class="reader-settings" data-reader-settings hidden>
+  <div class="rs-panel" role="dialog" aria-modal="true" aria-labelledby="reader-settings-title">
+    <span id="reader-settings-title" class="sr-only">Configurações de leitura</span>
+    <div class="rs-head">
+      <strong>Configurações de leitura</strong>
+      <button type="button" class="linklike" data-rs-close aria-label="Fechar">✕</button>
+    </div>
+    <label class="rs-row"><span>Tema</span>
+      <select data-rs="theme">
+        <option value="light">Claro</option>
+        <option value="paper">Papel</option>
+        <option value="sepia">Sépia</option>
+        <option value="night">Noturno</option>
+        <option value="classic">Clássico (escuro)</option>
+        <option value="black">Preto (AMOLED)</option>
+      </select>
+    </label>
+    <label class="rs-row"><span>Fonte</span>
+      <select data-rs="fontFamily">
+        <option value="serif">Serifada (Livro)</option>
+        <option value="sans">Sem serifa (Sistema)</option>
+        <option value="dyslexic">Dislexia-amigável</option>
+        <option value="mono">Monoespaçada</option>
+      </select>
+    </label>
+    <label class="rs-row"><span>Tamanho</span>
+      <span class="rs-inline">
+        <button type="button" data-font-step="-1" aria-label="Diminuir">A−</button>
+        <select data-rs="fontSize">
+          <% [16,18,20,22,24,26,28,30,32,34,36,38,40].forEach(s => { %><option value="<%= s %>px"><%= s %></option><% }) %>
+        </select>
+        <button type="button" data-font-step="1" aria-label="Aumentar">A+</button>
+      </span>
+    </label>
+    <label class="rs-row"><span>Altura da linha</span>
+      <select data-rs="lineHeight">
+        <% ['140%','160%','180%','200%'].forEach(v => { %><option value="<%= v %>"><%= v %></option><% }) %>
+      </select>
+    </label>
+    <label class="rs-row"><span>Largura</span>
+      <select data-rs="pageWidth">
+        <option value="compact">Compacta</option>
+        <option value="standard">Padrão</option>
+        <option value="wide">Larga</option>
+        <option value="full">Total</option>
+      </select>
+    </label>
+    <label class="rs-row"><span>Espaçamento</span>
+      <select data-rs="paragraphSpacing">
+        <option value="wide">Amplo</option>
+        <option value="compact">Compacto</option>
+      </select>
+    </label>
+    <label class="rs-row"><span>Alinhamento</span>
+      <select data-rs="textAlign">
+        <option value="left">Esquerda</option>
+        <option value="justify">Justificado</option>
+      </select>
+    </label>
+    <label class="rs-row"><span>Recuo de parágrafo</span>
+      <select data-rs="indent">
+        <option value="no">Desligado</option>
+        <option value="yes">Ligado</option>
+      </select>
+    </label>
+    <label class="rs-row"><span>Auto próximo capítulo</span>
+      <select data-rs="autoload">
+        <option value="no">Desligado</option>
+        <option value="yes">Ligado</option>
+      </select>
+    </label>
+    <div class="rs-reset"><button type="button" class="linklike" data-rs-reset>Restaurar padrões</button></div>
+  </div>
+</div>
+<button class="rs-fab" data-rs-open aria-label="Configurações de leitura">Aa</button>

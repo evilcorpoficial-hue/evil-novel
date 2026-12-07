@@ -1,0 +1,52 @@
+<div class="container page">
+  <nav class="breadcrumb"><a href="/">Início</a> <span>/</span> <span class="current">Minha biblioteca</span></nav>
+  <h1>Minha biblioteca</h1>
+
+  <div class="library-tabs">
+    <a class="tab <%= tab === 'library' ? 'is-active' : '' %>" href="/library">Salvos (<%= bookmarks.length %>)</a>
+    <a class="tab <%= tab === 'history' ? 'is-active' : '' %>" href="/library?tab=history">Histórico (<%= history.length %>)</a>
+  </div>
+
+  <% if (tab === 'library') { %>
+    <% if (!bookmarks.length) { %>
+      <p class="empty-note">Você ainda não salvou nenhuma obra. Use o botão “+ Minha biblioteca” na página de uma obra.</p>
+    <% } else { %>
+      <div class="library-list">
+        <% bookmarks.forEach(n => { %>
+          <div class="library-item">
+            <a href="/book/<%= n.slug %>" class="library-cover">
+              <% if (n.cover_url) { %><img src="<%= n.cover_url %>" alt=""><% } else { %><span class="cover-fallback"><%= n.title.slice(0,2).toUpperCase() %></span><% } %>
+            </a>
+            <div class="library-info">
+              <a class="library-title" href="/book/<%= n.slug %>"><%= n.title %></a>
+              <small><%= n.author_name %> · <%= n.status %> · <%= helpers.fmt(n.chapterCount) %> capítulos · salvo <%= helpers.timeAgo(n.saved_at) %></small>
+              <% if (n.lastChapter) { %>
+                <a class="latest-chapter" href="/book/<%= n.slug %>/chapter-<%= n.lastChapter.number %>">Último: Cap. <%= n.lastChapter.number %>: <%= n.lastChapter.title %></a>
+              <% } %>
+            </div>
+            <button class="btn btn-xs btn-outline" data-bookmark data-novel-id="<%= n.id %>" data-bookmarked="1"><span data-bookmark-label>Remover</span></button>
+          </div>
+        <% }) %>
+      </div>
+    <% } %>
+  <% } else { %>
+    <% if (!history.length) { %>
+      <p class="empty-note">Seu histórico de leitura aparecerá aqui.</p>
+    <% } else { %>
+      <div class="library-list">
+        <% history.forEach(h => { %>
+          <div class="library-item">
+            <a href="/book/<%= h.slug %>" class="library-cover">
+              <% if (h.cover_url) { %><img src="<%= h.cover_url %>" alt=""><% } else { %><span class="cover-fallback"><%= h.title.slice(0,2).toUpperCase() %></span><% } %>
+            </a>
+            <div class="library-info">
+              <a class="library-title" href="/book/<%= h.slug %>"><%= h.title %></a>
+              <small><%= h.author_name %> · lido <%= helpers.timeAgo(h.updated_at) %></small>
+              <a class="latest-chapter" href="/book/<%= h.slug %>/chapter-<%= h.chapter_number %>">Continuar: Cap. <%= h.chapter_number %>: <%= h.chapter_title %></a>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+    <% } %>
+  <% } %>
+</div>

@@ -1,0 +1,31 @@
+<div class="container auth-page">
+  <div class="auth-card">
+    <h1>Criar conta</h1>
+    <% if (error) { %><p class="form-error"><%= error %></p><% } %>
+    <form method="post" action="/register" class="auth-form">
+      <input type="hidden" name="next" value="<%= next %>">
+      <label>Nome de exibição
+        <input type="text" name="display_name" required minlength="2" maxlength="40" value="<%= values.display_name || '' %>">
+      </label>
+      <label>E-mail
+        <input type="email" name="email" required autocomplete="email" value="<%= values.email || '' %>">
+      </label>
+      <label>Senha <small>(mín. 6 caracteres)</small>
+        <input type="password" name="password" required minlength="6" autocomplete="new-password">
+      </label>
+      <fieldset class="role-choice">
+        <legend>Tipo de conta</legend>
+        <label class="role-option">
+          <input type="radio" name="role" value="reader" checked>
+          <span><strong>Leitor</strong><small>ler, avaliar, comentar e montar biblioteca</small></span>
+        </label>
+        <label class="role-option">
+          <input type="radio" name="role" value="author" <%= (typeof next !== 'undefined' && next.includes('dashboard')) || (typeof query !== 'undefined' && query.role === 'author') ? 'checked' : '' %>>
+          <span><strong>Autor</strong><small>publicar obras e gerenciar capítulos</small></span>
+        </label>
+      </fieldset>
+      <button type="submit" class="btn btn-primary btn-block">Criar conta</button>
+    </form>
+    <p class="auth-alt">Já tem conta? <a href="/login">Entrar</a></p>
+  </div>
+</div>

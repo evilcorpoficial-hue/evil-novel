@@ -1,0 +1,62 @@
+<div class="container page dashboard">
+  <nav class="breadcrumb">
+    <a href="/dashboard">Painel do autor</a> <span>/</span>
+    <span class="current"><%= novel.title %></span>
+  </nav>
+
+  <div class="dash-head">
+    <div>
+      <h1><%= novel.title %></h1>
+      <p class="result-count">
+        <span class="status-chip status-<%= novel.status.toLowerCase() %>"><%= novel.status %></span>
+        <% genres.forEach(g => { %><span class="genre-tag"><%= g.name %></span><% }) %>
+        · <%= novel.published ? 'visível no catálogo' : 'oculta' %>
+      </p>
+    </div>
+    <div class="dash-actions">
+      <a class="btn btn-primary" href="/dashboard/works/<%= novel.id %>/chapters/new">+ Novo capítulo</a>
+      <a class="btn btn-outline" href="/dashboard/works/<%= novel.id %>/edit">Editar obra</a>
+      <% if (novel.published) { %>
+        <a class="btn btn-outline" href="/book/<%= novel.slug %>">Ver no catálogo</a>
+      <% } %>
+      <form method="post" action="/dashboard/works/<%= novel.id %>/delete" class="inline-form" data-confirm="Excluir a obra e TODOS os capítulos? Esta ação não pode ser desfeita.">
+        <button class="btn btn-danger btn-sm" type="submit">Excluir obra</button>
+      </form>
+    </div>
+  </div>
+
+  <% if (typeof query.saved !== 'undefined') { %><p class="form-success">Capítulo salvo com sucesso.</p><% } %>
+
+  <table class="data-table">
+    <thead>
+      <tr><th>Nº</th><th>Título</th><th>Situação</th><th>Palavras</th><th>Views</th><th>Publicação</th><th>Ações</th></tr>
+    </thead>
+    <tbody>
+      <% if (!chapters.length) { %>
+        <tr><td colspan="7" class="empty-note">Nenhum capítulo ainda — crie o primeiro!</td></tr>
+      <% } %>
+      <% chapters.forEach(c => { %>
+        <tr>
+          <td><%= c.number %></td>
+          <td><a class="table-title" href="/dashboard/works/<%= novel.id %>/chapters/<%= c.id %>/edit"><%= c.title %></a></td>
+          <td><span class="badge <%= c.status === 'draft' ? 'badge-hidden' : 'badge-published' %>"><%= c.status === 'draft' ? 'rascunho' : 'publicado' %></span></td>
+          <td><%= helpers.fmt(c.word_count) %></td>
+          <td><%= helpers.fmt(c.views) %></td>
+          <td><%= c.published_at ? helpers.timeAgo(c.published_at) : '—' %></td>
+          <td class="table-actions">
+            <form method="post" action="/dashboard/chapters/<%= c.id %>/toggle" class="inline-form">
+              <button class="btn btn-xs btn-outline" type="submit"><%= c.status === 'draft' ? 'Publicar' : 'Despublicar' %></button>
+            </form>
+            <a class="btn btn-xs btn-outline" href="/dashboard/works/<%= novel.id %>/chapters/<%= c.id %>/edit">Editar</a>
+            <% if (c.status === 'published') { %>
+              <a class="btn btn-xs btn-outline" href="/book/<%= novel.slug %>/chapter-<%= c.number %>">Ver</a>
+            <% } %>
+            <form method="post" action="/dashboard/chapters/<%= c.id %>/delete" class="inline-form" data-confirm="Excluir o capítulo <%= c.number %>?">
+              <button class="btn btn-xs btn-danger" type="submit">Excluir</button>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
