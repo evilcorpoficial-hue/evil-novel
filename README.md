@@ -39,6 +39,19 @@ No PowerShell, o teste externo completo é:
 $env:LIVE_API_TESTS='1'; npm run test:live
 ```
 
+## Site estático no GitHub Pages
+
+A versão pública gratuita roda em **https://evilcorpoficial-hue.github.io/evil-novel/** pelo GitHub Pages, sem servidor nem banco de dados. Um workflow do GitHub Actions (`.github/workflows/pages.yml`) baixa os textos e capas do Project Gutenberg no build, gera o site em `dist/` e publica automaticamente a cada push em `main`.
+
+- Acervo curado com 16 clássicos reais de domínio público, capítulos divididos a partir do texto original e leitura direta no navegador.
+- Busca, filtros por gênero, favoritos ("Minha estante"), progresso de leitura e preferências do leitor são salvos no `localStorage` do próprio navegador.
+- Sem cadastro, comentários ou uploads nessa versão; o app Express completo continua no repositório e pode ser publicado no Render.
+
+```bash
+npm run build:static     # gera dist/ com o catálogo, textos e capas
+npm run preview:static   # pré-visualiza em http://127.0.0.1:4173/evil-novel/
+```
+
 ## API pública
 
 | Rota | Função |
@@ -101,6 +114,11 @@ lib/bootstrap.js           inicialização idempotente
 lib/auth.js                scrypt + sessões HMAC
 views/                     páginas EJS
 public/                    CSS e JavaScript do cliente
+static-data/books.js       acervo curado da versão estática
+scripts/build-static.js    gera o site estático em dist/
+scripts/split-text.js      divisão dos textos do Gutenberg em capítulos
+static-src/                JS e CSS complementares da versão estática
+.github/workflows/pages.yml  build e deploy no GitHub Pages
 tests/                     testes locais e teste externo opt-in
 render.yaml                Blueprint do Render
 ```

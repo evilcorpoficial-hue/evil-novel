@@ -1,0 +1,69 @@
+name: Publicar site estático (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Restaurar cache dos textos do Gutenberg
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/gutenberg
+            .cache/covers
+          key: gutenberg-${{ hashFiles('static-data/books.js', 'scripts/split-text.js') }}
+          restore-keys: |
+            gutenberg-
+
+      - name: Validar sintaxe
+        run: npm run check
+
+      - name: Gerar site estático
+        run: npm run build:static
+        env:
+          BASE_PATH: /evil-novel/
+          SITE_URL: https://evilcorpoficial-hue.github.io/evil-novel/
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Enviar artefato do site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar no GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -6,4 +6,6 @@ public/uploads/
 .env.*
 !.env.example
 .DS_Store
+dist/
+.cache/
 coverage/

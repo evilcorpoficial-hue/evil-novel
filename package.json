@@ -8,9 +8,11 @@
     "seed": "node seed.js",
     "dev": "node --watch server.js",
     "sync": "node sync.js",
+    "build:static": "node scripts/build-static.js",
+    "preview:static": "node scripts/preview-static.js",
     "test": "node --test tests/*.test.js",
     "test:live": "node --test tests/catalog-live.test.js",
-    "check": "node --check server.js && node --check public/js/app.js"
+    "check": "node --check server.js && node --check public/js/app.js && node --check static-src/site.js && node --check scripts/build-static.js && node --check scripts/split-text.js && node --check scripts/preview-static.js"
   },
   "keywords": [],
   "author": "",
