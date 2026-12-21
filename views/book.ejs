@@ -1,8 +1,11 @@
 <%
   const shareUrl = '/book/' + novel.slug;
   const canLoadPublicText = String(novel.source_id || '').startsWith('gutenberg:');
-  const sourceName = canLoadPublicText ? 'Project Gutenberg' : String(novel.source_id || '').startsWith('openlibrary:') ? 'Open Library' : 'Fonte oficial';
+  const sourcePrefix = String(novel.source_id || '').split(':')[0];
+  const sourceNames = { gutenberg: 'Project Gutenberg', openlibrary: 'Open Library', anilist: 'AniList', mangadex: 'MangaDex', wattpad: 'Wattpad' };
+  const sourceName = sourceNames[sourcePrefix] || (novel.provider ? String(novel.provider) : 'Fonte oficial');
   const safeSourceUrl = helpers.safeUrl(novel.source_url);
+  const typeLabel = ({ Manga: 'Mangá', Comic: 'Quadrinho', Novel: 'Livro / Novel' })[novel.type] || novel.type;
 %>
 <div class="container page">
   <% if (!novel.published) { %><div class="preview-banner"><strong>Pré-visualização</strong> — esta obra está oculta e só é visível para você e para a administração.</div><% } %>
@@ -23,19 +26,19 @@
         <% if (novel.artist) { %><li><span class="meta-label">Artista:</span><%= novel.artist %></li><% } %>
         <li class="genre-row"><span class="meta-label">Gêneros:</span><% genres.forEach(g => { %><a class="genre-tag" href="/genres/<%= g.slug %>"><%= g.name %></a><% }) %></li>
         <li><span class="meta-label">Status:</span><span class="status-chip status-<%= novel.status.toLowerCase() %>"><%= novel.status === 'Completed' ? 'Completa' : novel.status %></span></li>
-        <li><span class="meta-label">Formato:</span><%= novel.type === 'Novel' ? 'Livro / Novel' : novel.type %></li>
+        <li><span class="meta-label">Formato:</span><%= typeLabel %></li>
         <li><span class="meta-label">Capítulos:</span><%= helpers.fmt(stats.chapterCount) %></li>
         <li><span class="meta-label">Idioma:</span><%= String(novel.language || '—').toUpperCase() %></li>
         <% if (safeSourceUrl) { %><li><span class="meta-label">Fonte:</span><a href="<%= safeSourceUrl %>" target="_blank" rel="noopener noreferrer"><%= sourceName %> ↗</a></li><% } %>
       </ul>
       <div class="book-actions">
-        <% if (first) { %><a class="btn btn-primary btn-read" href="/book/<%= novel.slug %>/chapter-<%= first.number %>">Ler agora <span>→</span></a><% } else if (canLoadPublicText) { %><a class="btn btn-primary btn-read" href="/book/<%= novel.slug %>/chapter-1">Preparar leitura <span>→</span></a><% } %>
+        <% if (first) { %><a class="btn btn-primary btn-read" href="/book/<%= novel.slug %>/chapter-<%= first.number %>">Ler agora <span>→</span></a><% } else if (canLoadPublicText) { %><a class="btn btn-primary btn-read" href="/book/<%= novel.slug %>/chapter-1">Preparar leitura <span>→</span></a><% } else if (safeSourceUrl) { %><a class="btn btn-primary btn-read" href="<%= safeSourceUrl %>" target="_blank" rel="noopener noreferrer">Ver na fonte oficial <span>↗</span></a><% } %>
         <% if (last && last.number !== first?.number) { %><a class="btn btn-outline" href="/book/<%= novel.slug %>/chapter-<%= last.number %>">Último capítulo</a><% } %>
         <button class="btn <%= bookmarked ? 'btn-success' : 'btn-outline' %>" data-bookmark data-novel-id="<%= novel.id %>" data-bookmarked="<%= bookmarked ? 1 : 0 %>"><span data-bookmark-label><%= bookmarked ? '✓ Na biblioteca' : '+ Minha biblioteca' %></span></button>
       </div>
       <div class="hosting-panel" data-hosting-panel>
         <% if (!stats.chapterCount) { %>
-          <p class="hosting-note"><%= canLoadPublicText ? 'O texto em domínio público será carregado da fonte oficial quando você abrir “Preparar leitura”.' : 'Esta obra ainda não tem capítulos publicados.' %></p>
+          <p class="hosting-note"><%= canLoadPublicText ? 'O texto em domínio público será carregado da fonte oficial quando você abrir “Preparar leitura”.' : safeSourceUrl ? 'Esta obra é um catálogo de metadados verificados: leia o conteúdo completo na fonte oficial.' : 'Esta obra ainda não tem capítulos publicados.' %></p>
         <% } else if (!user) { %>
           <p class="hosting-note"><a href="/login?next=<%= encodeURIComponent('/book/' + novel.slug) %>">Entre</a> para manter uma cópia privada dos capítulos enquanto lê. Ela só é removida quando você concluir manualmente.</p>
         <% } else if (myDownload) { %>

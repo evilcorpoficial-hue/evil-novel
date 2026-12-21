@@ -1,5 +1,6 @@
 /* Evil Novel — versão estática (GitHub Pages)
-   Catálogo, busca, estante local e leitor rodam inteiramente no navegador. */
+   Catálogo, busca, estante local, priorização por acessos recorrentes e leitor
+   rodam inteiramente no navegador. Nada é enviado para servidores. */
 (function () {
   'use strict';
 
@@ -11,6 +12,7 @@
     bookmarks: 'evilnovel_bookmarks_v1',
     progress: 'evilnovel_progress_v1',
     reader: 'evilnovel_reader_v1',
+    access: 'evilnovel_access_v1',
   };
 
   const readJson = (key, fallback) => {
@@ -60,6 +62,162 @@
     return (words[0][0] + words[1][0]).toUpperCase();
   };
 
+  const TYPE_LABELS = {
+    Novel: 'Livro / Novel',
+    'Light Novel': 'Light Novel',
+    'Web Novel': 'Web Novel',
+    Original: 'Original',
+    Manga: 'Mangá',
+    Manhwa: 'Manhwa',
+    Manhua: 'Manhua',
+    Fanfic: 'Fanfic',
+    Comic: 'Quadrinhos',
+  };
+  const typeLabel = (type) => TYPE_LABELS[type] || type || 'Obra';
+  const typeSlug = (type) => normalize(type || 'Novel').replace(/\s+/g, '-') || 'novel';
+
+  /* ---------------- acessos recorrentes (locais e anônimos) ---------------- */
+  const ACCESS_WEIGHTS = { open: 1, view: 2, read: 3, outbound: 4, bookmark: 5 };
+  const emptyAccess = () => ({ works: {}, types: {}, genres: {}, queries: {}, audiences: {}, updatedAt: 0 });
+
+  const sanitizeBucket = (raw) => {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [key, value] of Object.entries(raw)) {
+      if (!key || typeof key !== 'string' || key.length > 120 || !value || typeof value !== 'object') continue;
+      const hits = Math.max(0, Math.min(99999, Math.floor(Number(value.hits) || 0)));
+      const score = Math.max(0, Math.min(99999, Number(value.score) || 0));
+      if (!hits && !score) continue;
+      out[key] = { hits, score, lastAt: Number(value.lastAt) || 0 };
+    }
+    return out;
+  };
+
+  const sanitizeAccess = (raw) => {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    return {
+      works: sanitizeBucket(source.works),
+      types: sanitizeBucket(source.types),
+      genres: sanitizeBucket(source.genres),
+      queries: sanitizeBucket(source.queries),
+      audiences: sanitizeBucket(source.audiences),
+      updatedAt: Number(source.updatedAt) || 0,
+    };
+  };
+
+  let accessCache = null;
+  const getAccessState = () => {
+    if (!accessCache) accessCache = sanitizeAccess(readJson(STORAGE.access, null));
+    return accessCache;
+  };
+  const saveAccessState = (state) => {
+    state.updatedAt = Date.now();
+    accessCache = state;
+    writeJson(STORAGE.access, state);
+  };
+
+  const bumpBucket = (bucket, key, weight, options = {}) => {
+    const cleanKey = String(key || '').trim();
+    if (!cleanKey) return false;
+    const now = Date.now();
+    const previous = bucket[cleanKey];
+    if (previous && options.dedupeMs && now - (previous.lastAt || 0) < options.dedupeMs) return false;
+    const hits = (previous?.hits || 0) + 1;
+    const score = Math.min(99999, (previous?.score || 0) + (Number(weight) || 1));
+    bucket[cleanKey] = { hits, score, lastAt: now };
+    return true;
+  };
+
+  const recordWorkAccess = (slug, kind = 'view', meta = {}) => {
+    if (!slug) return;
+    const state = getAccessState();
+    const weight = ACCESS_WEIGHTS[kind] || 1;
+    const changed = bumpBucket(state.works, slug, weight);
+    if (meta && meta.type) bumpBucket(state.types, normalize(meta.type), 1);
+    if (meta && meta.genres) {
+      const genres = Array.isArray(meta.genres) ? meta.genres : String(meta.genres).split(/\s+/);
+      for (const genre of genres) {
+        if (genre) bumpBucket(state.genres, normalize(genre), 1);
+      }
+    }
+    if (changed) saveAccessState(state);
+  };
+
+  const recordFilterSignal = (bucketName, value) => {
+    if (!['types', 'genres', 'audiences'].includes(bucketName)) return false;
+    const key = normalize(value);
+    if (!key) return false;
+    const state = getAccessState();
+    const changed = bumpBucket(state[bucketName], key, 1, { dedupeMs: 60000 });
+    if (changed) saveAccessState(state);
+    return changed;
+  };
+
+  const recordSearchSignal = (rawQuery) => {
+    const query = normalize(rawQuery).slice(0, 120);
+    if (query.length < 2) return false;
+    const state = getAccessState();
+    const changed = bumpBucket(state.queries, query, 1, { dedupeMs: 60000 });
+    if (changed) saveAccessState(state);
+    return changed;
+  };
+
+  const recordAudienceSignal = (value) => {
+    if (value === '1') recordFilterSignal('audiences', 'adulto');
+    else if (value === '0') recordFilterSignal('audiences', 'livre');
+  };
+
+  const haystackForBook = (book) => normalize([
+    book.title, book.author, (book.genres || []).join(' '), book.year || '',
+    book.type || '', typeLabel(book.type), book.provider || '',
+  ].join(' '));
+
+  const accessScore = (data, state) => {
+    const slug = data.slug || '';
+    const typeKey = normalize(data.type || 'Novel');
+    const genres = Array.isArray(data.genres)
+      ? data.genres
+      : String(data.genres || '').split(/\s+/).filter(Boolean);
+    const haystack = data.haystack || '';
+    let score = 0;
+
+    const work = state.works[slug];
+    if (work) score += (work.score || 0) * 8 + (work.hits || 0) * 2;
+
+    const typeStats = state.types[typeKey];
+    if (typeStats) score += (typeStats.score || 0) * 4 + (typeStats.hits || 0) * 2;
+
+    if (state.audiences) {
+      const audienceStats = data.isAdult ? state.audiences.adulto : state.audiences.livre;
+      if (audienceStats) score += (audienceStats.score || 0) * 2 + (audienceStats.hits || 0);
+    }
+
+    for (const genre of genres) {
+      const genreStats = state.genres[normalize(genre)];
+      if (genreStats) score += (genreStats.score || 0) * 1.5 + (genreStats.hits || 0);
+    }
+
+    if (haystack) {
+      for (const [query, stats] of Object.entries(state.queries)) {
+        const tokens = query.split(/\s+/).filter(Boolean);
+        if (!tokens.length) continue;
+        let matched = 0;
+        for (const token of tokens) if (haystack.includes(token)) matched += 1;
+        if (matched === tokens.length) score += (stats.score || 1) * 3 + (stats.hits || 1) * 2;
+        else if (matched > 0) score += (stats.score || 1) * (matched / tokens.length) * 1.5;
+      }
+    }
+    return score;
+  };
+
+  const scoreCardElement = (card, state) => accessScore({
+    slug: card.dataset.book || '',
+    type: card.dataset.type || '',
+    genres: (card.dataset.genres || '').split(/\s+/).filter(Boolean),
+    haystack: card.dataset.search || '',
+    isAdult: card.dataset.adult === '1',
+  }, state);
+
   /* ---------------- estante local ---------------- */
   const getBookmarks = () => {
     const list = readJson(STORAGE.bookmarks, []);
@@ -88,6 +246,8 @@
 
   /* ---------------- catálogo local (catalog.json) ---------------- */
   let catalogPromise = null;
+  let catalogCache = [];
+  let catalogBySlug = new Map();
   const loadCatalog = () => {
     if (!catalogPromise) {
       catalogPromise = fetch(BASE + 'catalog.json', { cache: 'no-cache' })
@@ -95,7 +255,12 @@
           if (!res.ok) throw new Error('Catálogo indisponível');
           return res.json();
         })
-        .then(list => (Array.isArray(list) ? list : []))
+        .then((list) => (Array.isArray(list) ? list : []))
+        .then((list) => {
+          catalogCache = list;
+          catalogBySlug = new Map(list.map(book => [book.slug, book]));
+          return list;
+        })
         .catch(() => []);
     }
     return catalogPromise;
@@ -105,7 +270,48 @@
     if (book.cover) {
       return `<img src="${escapeHtml(BASE + book.cover)}" alt="Capa de ${escapeHtml(book.title)}" width="240" height="360" loading="lazy">`;
     }
+    const type = book.type || 'Novel';
+    if (book.externalOnly) {
+      return `<span class="cover-fallback cover-fallback--external cover-fallback--${escapeHtml(typeSlug(type))}" role="img" aria-label="Ficha de ${escapeHtml(book.title)} (${escapeHtml(typeLabel(type))})">
+        <span class="cover-type">${escapeHtml(typeLabel(type))}</span>
+        <span class="cover-initials">${escapeHtml(initials(book.title))}</span>
+        ${book.isAdult ? '<span class="cover-adult">18+</span>' : ''}
+        <span class="cover-note">metadados · link oficial</span>
+      </span>`;
+    }
     return `<span class="cover-fallback">${escapeHtml(initials(book.title))}</span>`;
+  };
+
+  const cardHtml = (book) => {
+    const external = Boolean(book.externalOnly);
+    const chapters = Array.isArray(book.chapters) ? book.chapters.length : 0;
+    const type = book.type || 'Novel';
+    const search = haystackForBook(book);
+    const metaLeft = external ? 'Link oficial' : `${chapters} cap.`;
+    const verified = external ? `✓ ${escapeHtml(book.provider || 'Fonte oficial')}` : '✓ Domínio público';
+    const verifiedTitle = external
+      ? `Metadados públicos e link oficial em ${escapeHtml(book.provider || 'fonte oficial')}`
+      : 'Texto público no Project Gutenberg';
+    return `<article class="novel-card${book.isAdult ? ' is-adult' : ''}" data-book="${escapeHtml(book.slug)}" data-type="${escapeHtml(type)}" data-adult="${book.isAdult ? '1' : '0'}" data-genres="${escapeHtml((book.genreSlugs || []).join(' '))}" data-search="${escapeHtml(search)}">
+  <a class="novel-card-link" href="${escapeHtml(BASE)}book/${escapeHtml(book.slug)}/" title="${escapeHtml(book.title)}">
+    <div class="novel-cover">
+      ${coverHtml(book)}
+      <span class="cover-action" aria-hidden="true">${external ? 'Ver ficha →' : 'Ver obra →'}</span>
+    </div>
+    <div class="novel-card-body">
+      <h2 class="novel-title">${escapeHtml(book.title)}</h2>
+      <p class="novel-author">${escapeHtml(book.author)}</p>
+      <div class="novel-meta">
+        <span class="type-chip">${escapeHtml(typeLabel(type))}</span>
+        ${book.isAdult ? '<span class="adult-chip">18+</span>' : ''}
+      </div>
+      <div class="novel-meta novel-meta--sub">
+        <span class="chapter-count">${escapeHtml(metaLeft)}</span>
+        <span class="verified-label" title="${verifiedTitle}">${verified}</span>
+      </div>
+    </div>
+  </a>
+</article>`;
   };
 
   const continueCard = (book, entry) => {
@@ -129,26 +335,47 @@
   };
 
   const bookmarkCard = (book) => {
-    const search = normalize(`${book.title} ${book.author} ${(book.genres || []).join(' ')} ${book.year || ''}`);
+    const external = Boolean(book.externalOnly);
+    const type = book.type || 'Novel';
+    const search = haystackForBook(book);
     const genres = (book.genreSlugs || []).join(' ');
-    return `<article class="novel-card" data-book="${escapeHtml(book.slug)}" data-genres="${escapeHtml(genres)}" data-search="${escapeHtml(search)}">
+    const metaLeft = external ? 'Link oficial' : `${(book.chapters || []).length} cap.`;
+    const verified = external
+      ? `✓ ${escapeHtml(book.provider || 'Fonte oficial')}`
+      : '✓ Domínio público';
+    return `<article class="novel-card${book.isAdult ? ' is-adult' : ''}" data-book="${escapeHtml(book.slug)}" data-type="${escapeHtml(type)}" data-adult="${book.isAdult ? '1' : '0'}" data-genres="${escapeHtml(genres)}" data-search="${escapeHtml(search)}">
   <a class="novel-card-link" href="${escapeHtml(BASE)}book/${escapeHtml(book.slug)}/" title="${escapeHtml(book.title)}">
     <div class="novel-cover">
       ${coverHtml(book)}
-      <span class="cover-action" aria-hidden="true">Ver obra →</span>
+      <span class="cover-action" aria-hidden="true">${external ? 'Ver ficha →' : 'Ver obra →'}</span>
     </div>
     <div class="novel-card-body">
       <h2 class="novel-title">${escapeHtml(book.title)}</h2>
       <p class="novel-author">${escapeHtml(book.author)}</p>
       <div class="novel-meta">
-        <span class="chapter-count">${(book.chapters || []).length} cap.</span>
-        <span class="verified-label">✓ Domínio público</span>
+        <span class="type-chip">${escapeHtml(typeLabel(type))}</span>
+        ${book.isAdult ? '<span class="adult-chip">18+</span>' : ''}
+      </div>
+      <div class="novel-meta novel-meta--sub">
+        <span class="chapter-count">${metaLeft}</span>
+        <span class="verified-label">${verified}</span>
       </div>
     </div>
   </a>
   <button type="button" class="btn btn-xs btn-outline bookmark-remove" data-bookmark-remove="${escapeHtml(book.slug)}">Remover da estante</button>
 </article>`;
   };
+
+  /* ---------------- página da obra / leitor: metadados da página ---------------- */
+  const bookPage = $('[data-book-page]');
+  const pageBookMeta = bookPage ? () => ({
+    type: bookPage.dataset.bookType || '',
+    genres: bookPage.dataset.bookGenres || '',
+  }) : () => ({});
+
+  if (bookPage?.dataset.bookSlug) {
+    recordWorkAccess(bookPage.dataset.bookSlug, 'view', pageBookMeta());
+  }
 
   /* ---------------- navegação (dropdown e menu mobile) ---------------- */
   document.addEventListener('click', (e) => {
@@ -199,6 +426,28 @@
     }));
   }
 
+  /* ---------------- cliques em cards e links oficiais (sinais locais) ---------------- */
+  document.addEventListener('click', (e) => {
+    const official = e.target.closest('[data-official-link]');
+    if (official) {
+      const slug = official.dataset.bookSlug || bookPage?.dataset.bookSlug || '';
+      if (slug) {
+        const meta = bookPage && bookPage.dataset.bookSlug === slug ? pageBookMeta() : {};
+        recordWorkAccess(slug, 'outbound', meta);
+      }
+    }
+    const cardLink = e.target.closest('.novel-card-link');
+    if (cardLink) {
+      const card = cardLink.closest('.novel-card');
+      if (card?.dataset.book) {
+        recordWorkAccess(card.dataset.book, 'open', {
+          type: card.dataset.type || '',
+          genres: card.dataset.genres || '',
+        });
+      }
+    }
+  });
+
   /* ---------------- favoritos (botões da página da obra) ---------------- */
   const bookmarkButtons = $$('[data-bookmark]');
   const syncBookmarkButtons = () => {
@@ -218,6 +467,13 @@
         const list = getBookmarks();
         const on = !list.includes(slug);
         saveBookmarks(on ? [...list, slug] : list.filter(item => item !== slug));
+        if (on) {
+          const meta = bookPage && bookPage.dataset.bookSlug === slug ? pageBookMeta() : (catalogBySlug.get(slug) || {});
+          recordWorkAccess(slug, 'bookmark', {
+            type: meta.type || '',
+            genres: meta.genreSlugs || meta.genres || '',
+          });
+        }
         updateHeaderCount();
         syncBookmarkButtons();
         showToast(on ? 'Obra salva na sua estante.' : 'Obra removida da estante.');
@@ -253,120 +509,298 @@
     });
   });
 
-  /* ---------------- home: continuar lendo ---------------- */
+  /* ---------------- home: continuar lendo + acessos recorrentes ---------------- */
   const homeShelf = $('[data-home-shelf]');
-  if (homeShelf) {
+  const homeSignals = $('[data-home-signals]');
+  if (homeShelf || homeSignals) {
     loadCatalog().then((catalog) => {
       const bySlug = new Map(catalog.map(book => [book.slug, book]));
-      const entries = Object.values(getProgress())
-        .filter(entry => entry && bySlug.has(entry.slug))
-        .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
-        .slice(0, 3);
-      const holder = $('[data-home-continue]', homeShelf);
-      if (entries.length && holder) {
-        holder.innerHTML = entries.map(entry => continueCard(bySlug.get(entry.slug), entry)).join('');
-        homeShelf.hidden = false;
+      if (homeShelf) {
+        const entries = Object.values(getProgress())
+          .filter(entry => {
+            if (!entry || !bySlug.has(entry.slug)) return false;
+            const book = bySlug.get(entry.slug);
+            return !book.externalOnly && Array.isArray(book.chapters) && book.chapters.length > 0;
+          })
+          .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+          .slice(0, 3);
+        const holder = $('[data-home-continue]', homeShelf);
+        if (entries.length && holder) {
+          holder.innerHTML = entries.map(entry => continueCard(bySlug.get(entry.slug), entry)).join('');
+          homeShelf.hidden = false;
+        }
+      }
+      if (homeSignals) {
+        const state = getAccessState();
+        const scored = catalog
+          .map((book, index) => ({
+            book,
+            index,
+            score: accessScore({
+              slug: book.slug,
+              type: book.type,
+              genres: book.genreSlugs || [],
+              haystack: haystackForBook(book),
+              isAdult: Boolean(book.isAdult),
+            }, state),
+          }))
+          .filter(item => item.score > 0)
+          .sort((a, b) => b.score - a.score || a.index - b.index)
+          .slice(0, 6);
+        const holder = $('[data-home-signals-grid]', homeSignals);
+        if (scored.length && holder) {
+          holder.innerHTML = scored.map(item => cardHtml(item.book)).join('');
+          homeSignals.hidden = false;
+        }
       }
     });
   }
 
-  /* ---------------- catálogo com filtros ---------------- */
+  /* ---------------- catálogo com filtros e ordenação local ---------------- */
   const catalogPage = $('[data-catalog-page]');
   if (catalogPage) {
     const grid = $('[data-catalog-grid]', catalogPage);
     const cards = grid ? $$('.novel-card', grid) : [];
     const searchInput = $('[data-catalog-search]', catalogPage);
+    const typeSelect = $('[data-catalog-type]', catalogPage);
     const genreSelect = $('[data-catalog-genre]', catalogPage);
+    const audienceSelect = $('[data-catalog-audience]', catalogPage);
+    const sortSelect = $('[data-catalog-sort]', catalogPage);
     const countEl = $('[data-catalog-count]', catalogPage);
     const emptyEl = $('[data-catalog-empty]', catalogPage);
     const clearBtn = $('[data-catalog-clear]', catalogPage);
 
-    const applyFilters = (updateUrl) => {
-      const tokens = normalize(searchInput?.value).split(/\s+/).filter(Boolean);
+    const setSelectValue = (select, value) => {
+      if (!select || value == null) return false;
+      const valid = $$('option', select).some(option => option.value === value);
+      if (valid) select.value = value;
+      return valid;
+    };
+
+    let searchTimer = null;
+
+    const applyFilters = ({ updateUrl = false } = {}) => {
+      const raw = (searchInput?.value || '').trim();
+      const tokens = normalize(raw).split(/\s+/).filter(Boolean);
+      const type = typeSelect?.value || '';
       const genre = genreSelect?.value || '';
+      const audience = audienceSelect?.value || '';
+      const sort = sortSelect?.value || '';
       let visible = 0;
+
       cards.forEach((card) => {
         const haystack = card.dataset.search || '';
         const genres = (card.dataset.genres || '').split(/\s+/).filter(Boolean);
-        const match = (!genre || genres.includes(genre)) && tokens.every(token => haystack.includes(token));
+        const typeOk = !type || card.dataset.type === type;
+        const adultOk = !audience || (audience === '1' ? card.dataset.adult === '1' : card.dataset.adult !== '1');
+        const genreOk = !genre || genres.includes(genre);
+        const match = typeOk && adultOk && genreOk && tokens.every(token => haystack.includes(token));
         card.hidden = !match;
         if (match) visible += 1;
       });
+
+      if (grid) {
+        const state = getAccessState();
+        const originalIndex = new Map(cards.map((card, index) => [card, index]));
+        const ordered = sort === 'access'
+          ? [...cards].sort((a, b) =>
+            scoreCardElement(b, state) - scoreCardElement(a, state) || originalIndex.get(a) - originalIndex.get(b))
+          : cards;
+        ordered.forEach(card => grid.appendChild(card));
+      }
+
       if (countEl) countEl.textContent = `${fmt(visible)} ${visible === 1 ? 'obra' : 'obras'}`;
       if (emptyEl) emptyEl.hidden = visible !== 0;
+
       if (updateUrl) {
         const url = new URL(location.href);
-        if (genre) url.searchParams.set('genre', genre);
-        else url.searchParams.delete('genre');
-        history.replaceState(null, '', url);
+        const params = url.searchParams;
+        const setOrDelete = (key, value) => {
+          if (value) params.set(key, value);
+          else params.delete(key);
+        };
+        setOrDelete('q', raw);
+        setOrDelete('type', type);
+        setOrDelete('genre', genre);
+        setOrDelete('adult', audience);
+        setOrDelete('sort', sort);
+        const qs = params.toString();
+        history.replaceState(null, '', url.pathname + (qs ? `?${qs}` : '') + url.hash);
       }
     };
 
     const params = new URLSearchParams(location.search);
-    const wantedGenre = params.get('genre');
-    if (wantedGenre && genreSelect) {
-      const exists = $$('option', genreSelect).some(option => option.value === wantedGenre);
-      if (exists) genreSelect.value = wantedGenre;
-    }
-    searchInput?.addEventListener('input', () => applyFilters(true));
-    genreSelect?.addEventListener('change', () => applyFilters(true));
+    if (searchInput && params.get('q')) searchInput.value = params.get('q');
+    const initialType = setSelectValue(typeSelect, params.get('type'));
+    const initialGenre = setSelectValue(genreSelect, params.get('genre'));
+    const initialAudience = setSelectValue(audienceSelect, params.get('adult'));
+    setSelectValue(sortSelect, params.get('sort'));
+    // Links externos para filtros (ex.: ?type=Manhwa ou ?adult=1) também contam como interesse.
+    if (initialType) recordFilterSignal('types', typeSelect.value);
+    if (initialGenre) recordFilterSignal('genres', genreSelect.value);
+    if (params.get('q') && String(params.get('q')).trim().length >= 2) recordSearchSignal(params.get('q'));
+    if (initialAudience) recordAudienceSignal(audienceSelect.value);
+
+    searchInput?.addEventListener('input', () => {
+      applyFilters({ updateUrl: true });
+      clearTimeout(searchTimer);
+      const value = (searchInput.value || '').trim();
+      if (value.length >= 2) {
+        searchTimer = setTimeout(() => {
+          recordSearchSignal(value);
+          if (sortSelect?.value === 'access') applyFilters({ updateUrl: false });
+        }, 650);
+      }
+    });
+    typeSelect?.addEventListener('change', () => {
+      if (typeSelect.value) recordFilterSignal('types', typeSelect.value);
+      applyFilters({ updateUrl: true });
+    });
+    genreSelect?.addEventListener('change', () => {
+      if (genreSelect.value) recordFilterSignal('genres', genreSelect.value);
+      applyFilters({ updateUrl: true });
+    });
+    audienceSelect?.addEventListener('change', () => {
+      recordAudienceSignal(audienceSelect.value);
+      applyFilters({ updateUrl: true });
+    });
+    sortSelect?.addEventListener('change', () => applyFilters({ updateUrl: true }));
     clearBtn?.addEventListener('click', () => {
       if (searchInput) searchInput.value = '';
+      if (typeSelect) typeSelect.value = '';
       if (genreSelect) genreSelect.value = '';
-      applyFilters(true);
+      if (audienceSelect) audienceSelect.value = '';
+      if (sortSelect) sortSelect.value = '';
+      applyFilters({ updateUrl: true });
     });
-    applyFilters(false);
+    applyFilters({ updateUrl: false });
   }
 
   /* ---------------- busca local ---------------- */
   const searchPage = $('[data-search-page]');
   if (searchPage) {
+    const form = $('[data-search-form]', searchPage);
     const input = $('[data-search-input]', searchPage);
+    const typeSelect = $('[data-search-type]', searchPage);
+    const audienceSelect = $('[data-search-audience]', searchPage);
     const grid = $('[data-search-grid]', searchPage);
     const cards = grid ? $$('.novel-card', grid) : [];
     const countEl = $('[data-search-count]', searchPage);
     const emptyEl = $('[data-search-empty]', searchPage);
+    const clearBtn = $('[data-search-clear]', searchPage);
     const gutenbergBtn = $('[data-gutenberg-search]', searchPage);
     const gutenbergLink = $('[data-gutenberg-search-link]', searchPage);
 
-    const applySearch = () => {
+    const setSelectValue = (select, value) => {
+      if (!select || value == null) return false;
+      const valid = $$('option', select).some(option => option.value === value);
+      if (valid) select.value = value;
+      return valid;
+    };
+
+    let searchTimer = null;
+
+    const applySearch = ({ updateUrl = false } = {}) => {
       const raw = (input?.value || '').trim();
       const tokens = normalize(raw).split(/\s+/).filter(Boolean);
+      const type = typeSelect?.value || '';
+      const audience = audienceSelect?.value || '';
+      const hasFilters = tokens.length > 0 || Boolean(type) || Boolean(audience);
       let visible = 0;
+
       cards.forEach((card) => {
         const haystack = card.dataset.search || '';
-        const match = tokens.every(token => haystack.includes(token));
+        const typeOk = !type || card.dataset.type === type;
+        const adultOk = !audience || (audience === '1' ? card.dataset.adult === '1' : card.dataset.adult !== '1');
+        const match = typeOk && adultOk && tokens.every(token => haystack.includes(token));
         card.hidden = !match;
         if (match) visible += 1;
       });
+
+      if (grid) {
+        const state = getAccessState();
+        const originalIndex = new Map(cards.map((card, index) => [card, index]));
+        const ordered = [...cards].sort((a, b) =>
+          scoreCardElement(b, state) - scoreCardElement(a, state) || originalIndex.get(a) - originalIndex.get(b));
+        ordered.forEach(card => grid.appendChild(card));
+      }
+
       const gutenbergUrl = 'https://www.gutenberg.org/ebooks/search/?query=' + encodeURIComponent(raw);
       if (gutenbergBtn) gutenbergBtn.href = gutenbergUrl;
       if (gutenbergLink) gutenbergLink.href = gutenbergUrl;
-      if (!tokens.length) {
-        if (countEl) countEl.textContent = `${fmt(visible)} obras no acervo`;
-        if (emptyEl) emptyEl.hidden = true;
-      } else {
-        if (countEl) countEl.textContent = `${fmt(visible)} ${visible === 1 ? 'obra encontrada' : 'obras encontradas'} para “${raw}”`;
-        if (emptyEl) emptyEl.hidden = visible !== 0;
+
+      if (countEl) {
+        if (!hasFilters) {
+          countEl.textContent = `${fmt(visible)} obras no acervo`;
+        } else {
+          const parts = [`${fmt(visible)} ${visible === 1 ? 'obra encontrada' : 'obras encontradas'}`];
+          if (tokens.length) parts.push(`para “${raw}”`);
+          if (type) parts.push(`· ${typeLabel(type)}`);
+          countEl.textContent = parts.join(' ');
+        }
+      }
+      if (emptyEl) emptyEl.hidden = !(hasFilters && visible === 0);
+
+      if (updateUrl) {
+        const url = new URL(location.href);
+        const params = url.searchParams;
+        const setOrDelete = (key, value) => {
+          if (value) params.set(key, value);
+          else params.delete(key);
+        };
+        setOrDelete('q', raw);
+        setOrDelete('type', type);
+        setOrDelete('adult', audience);
+        const qs = params.toString();
+        history.replaceState(null, '', url.pathname + (qs ? `?${qs}` : '') + url.hash);
       }
     };
 
-    const syncUrl = () => {
-      const url = new URL(location.href);
-      const value = (input?.value || '').trim();
-      if (value) url.searchParams.set('q', value);
-      else url.searchParams.delete('q');
-      history.replaceState(null, '', url);
-    };
+    const params = new URLSearchParams(location.search);
+    if (input && params.get('q')) input.value = params.get('q');
+    const initialType = setSelectValue(typeSelect, params.get('type'));
+    const initialAudience = setSelectValue(audienceSelect, params.get('adult'));
+    if (initialType) recordFilterSignal('types', typeSelect.value);
+    if (params.get('q') && String(params.get('q')).trim().length >= 2) recordSearchSignal(params.get('q'));
+    if (initialAudience) recordAudienceSignal(audienceSelect.value);
+    applySearch({ updateUrl: false });
 
-    const initial = new URLSearchParams(location.search).get('q') || '';
-    if (input) input.value = initial;
-    let timer = null;
-    input?.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => { applySearch(); syncUrl(); }, 100);
+    form?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = (input?.value || '').trim();
+      if (raw.length >= 2) recordSearchSignal(raw);
+      if (typeSelect?.value) recordFilterSignal('types', typeSelect.value);
+      if (audienceSelect?.value) recordAudienceSignal(audienceSelect.value);
+      applySearch({ updateUrl: true });
+      input?.blur();
     });
-    applySearch();
+
+    input?.addEventListener('input', () => {
+      applySearch({ updateUrl: true });
+      clearTimeout(searchTimer);
+      const raw = (input.value || '').trim();
+      if (raw.length >= 2) {
+        searchTimer = setTimeout(() => {
+          recordSearchSignal(raw);
+          applySearch({ updateUrl: false });
+        }, 650);
+      }
+    });
+    typeSelect?.addEventListener('change', () => {
+      if (typeSelect.value) recordFilterSignal('types', typeSelect.value);
+      applySearch({ updateUrl: true });
+    });
+    audienceSelect?.addEventListener('change', () => {
+      recordAudienceSignal(audienceSelect.value);
+      applySearch({ updateUrl: true });
+    });
+    clearBtn?.addEventListener('click', () => {
+      if (input) input.value = '';
+      if (typeSelect) typeSelect.value = '';
+      if (audienceSelect) audienceSelect.value = '';
+      applySearch({ updateUrl: true });
+      input?.focus();
+    });
   }
 
   /* ---------------- minha estante ---------------- */
@@ -383,7 +817,11 @@
       const catalog = await loadCatalog();
       const bySlug = new Map(catalog.map(book => [book.slug, book]));
       const entries = Object.values(getProgress())
-        .filter(entry => entry && bySlug.has(entry.slug))
+        .filter(entry => {
+          if (!entry || !bySlug.has(entry.slug)) return false;
+          const book = bySlug.get(entry.slug);
+          return !book.externalOnly && Array.isArray(book.chapters) && book.chapters.length > 0;
+        })
         .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
 
       if (continueHolder) {
@@ -431,6 +869,10 @@
     const totalChapters = Number(readerPage.dataset.totalChapters) || 0;
 
     if (slug && chapterNumber) {
+      recordWorkAccess(slug, 'read', {
+        type: readerPage.dataset.bookType || '',
+        genres: readerPage.dataset.bookGenres || '',
+      });
       saveProgressEntry({
         slug,
         chapter: chapterNumber,

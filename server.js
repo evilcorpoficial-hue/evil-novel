@@ -25,6 +25,9 @@ const prefs = require('./lib/prefs');
 const discovery = require('./lib/discovery');
 const ai = require('./lib/ai-provider');
 const catalog = require('./lib/catalog-provider');
+const access = require('./lib/access-signals');
+
+const WORK_TYPES = discovery.WORK_TYPES || ['Novel', 'Light Novel', 'Web Novel', 'Original', 'Manga', 'Manhwa', 'Manhua', 'Fanfic', 'Comic'];
 
 const {
   db, now, slugify, uniqueSlug, genresOfNovel, setNovelGenres, novelStats,
@@ -91,6 +94,7 @@ app.use((req, res, next) => {
   res.locals.path = req.path;
   res.locals.query = req.query;
   res.locals.allGenres = allGenres.all();
+  res.locals.workTypes = WORK_TYPES;
   res.locals.site = site;
   res.locals.helpers = {
     esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
@@ -142,6 +146,14 @@ const safeNext = value => {
   const next = String(value || '');
   return next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/';
 };
+
+function parseTypeList(raw) {
+  const list = [].concat(raw || []).flatMap(value => String(value).split(','))
+    .map(value => value.trim()).filter(Boolean);
+  const types = [...new Set(list.filter(type => WORK_TYPES.includes(type)))];
+  const invalid = list.filter(type => !WORK_TYPES.includes(type));
+  return { types, invalid };
+}
 
 function rateLimit({ windowMs = 5 * 60 * 1000, max = 60 } = {}) {
   const hits = new Map();
@@ -221,12 +233,12 @@ app.get('/', wrap((req, res) => {
     authors: db.prepare("SELECT COUNT(DISTINCT author_name) AS count FROM novels WHERE published = 1 AND author_name != ''").get().count,
     chapters: db.prepare("SELECT COUNT(*) AS count FROM chapters WHERE status = 'published'").get().count,
   };
-  res.render('home', { title: `${site.name} — histórias reais para ler sem pausa`, hot, latest, completed, continueReading, recentArrivals, forYou, myDownloads, catalogStats, catalogProvider: `${catalog.PROVIDER_NAME} + Open Library` });
+  res.render('home', { title: `${site.name} — histórias reais para ler sem pausa`, hot, latest, completed, continueReading, recentArrivals, forYou, myDownloads, catalogStats, catalogProvider: catalog.PROVIDER_NAME });
 }));
 
 /* --------------------- AJAX: grades filtráveis --------------------- */
 
-function browseCards({ sort = 'updates', genre = 'all', limit = 12, offset = 0 }) {
+function browseCards({ sort = 'updates', genre = 'all', type = '', limit = 12, offset = 0 } = {}) {
   let sql = `SELECT ${NOVEL_CARD_FIELDS} FROM novels n`;
   const params = [];
   if (genre !== 'all') {
@@ -234,6 +246,10 @@ function browseCards({ sort = 'updates', genre = 'all', limit = 12, offset = 0 }
     params.push(genre);
   }
   sql += ' WHERE n.published = 1';
+  if (type && WORK_TYPES.includes(type)) {
+    sql += ' AND n.type = ?';
+    params.push(type);
+  }
   if (sort === 'hot') sql += ' ORDER BY n.source_downloads DESC, n.views DESC, n.id ASC';
   else if (sort === 'popular') sql += ' ORDER BY n.source_downloads DESC, n.views DESC, n.updated_at DESC';
   else if (sort === 'complete') sql += " AND n.status = 'Completed' ORDER BY n.views DESC, n.updated_at DESC";
@@ -244,12 +260,12 @@ function browseCards({ sort = 'updates', genre = 'all', limit = 12, offset = 0 }
 }
 
 app.get('/ajax/hot-novels', wrap((req, res) => {
-  const rows = browseCards({ sort: 'hot', genre: req.query.genre || 'all', limit: 10 });
+  const rows = browseCards({ sort: 'hot', genre: req.query.genre || 'all', type: req.query.type || '', limit: 10 });
   res.render('partials/card-grid', { novels: rows, layout: false });
 }));
 
 app.get('/ajax/latest-novels', wrap((req, res) => {
-  const rows = browseCards({ sort: 'updates', genre: req.query.genre || 'all', limit: 12 });
+  const rows = browseCards({ sort: 'updates', genre: req.query.genre || 'all', type: req.query.type || '', limit: 12 });
   res.render('partials/card-grid', { novels: rows, layout: false });
 }));
 
@@ -265,22 +281,27 @@ const SORT_TITLES = {
 app.get('/sort/:sort', wrap((req, res) => {
   const sort = SORT_TITLES[req.params.sort] ? req.params.sort : 'updates';
   const genre = req.query.genre || 'all';
+  const type = WORK_TYPES.includes(req.query.type) ? req.query.type : '';
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const per = 24;
 
   let countSql = 'SELECT COUNT(*) AS c FROM novels n';
-  if (genre !== 'all') countSql += ' JOIN novel_genres ng ON ng.novel_id = n.id JOIN genres g ON g.id = ng.genre_id AND g.slug = ?';
+  const countParams = [];
+  if (genre !== 'all') {
+    countSql += ' JOIN novel_genres ng ON ng.novel_id = n.id JOIN genres g ON g.id = ng.genre_id AND g.slug = ?';
+    countParams.push(genre);
+  }
   countSql += ' WHERE n.published = 1';
+  if (type) { countSql += ' AND n.type = ?'; countParams.push(type); }
   if (sort === 'complete') countSql += " AND n.status = 'Completed'";
-  const params = genre !== 'all' ? [genre] : [];
-  const total = db.prepare(countSql).get(...params).c;
+  const total = db.prepare(countSql).get(...countParams).c;
 
-  const novels = browseCards({ sort, genre, limit: per, offset: (page - 1) * per });
+  const novels = browseCards({ sort, genre, type, limit: per, offset: (page - 1) * per });
   const pages = Math.max(1, Math.ceil(total / per));
 
   res.render('browse', {
     title: `${SORT_TITLES[sort]} — ${site.name}`,
-    sort, genre, novels, page, pages, total, basePath: `/sort/${sort}`,
+    sort, genre, type, novels, page, pages, total, basePath: `/sort/${sort}`,
     heading: SORT_TITLES[sort],
   });
 }));
@@ -289,16 +310,18 @@ app.get('/genres/:slug', wrap((req, res) => {
   const genre = getGenreBySlug.get(req.params.slug);
   if (!genre) return res.status(404).render('error', { title: 'Gênero não encontrado', message: 'Este gênero não existe.' });
   const sort = ['updates', 'hot', 'complete', 'popular'].includes(req.query.sort) ? req.query.sort : 'updates';
+  const type = WORK_TYPES.includes(req.query.type) ? req.query.type : '';
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const per = 24;
   const total = db.prepare(`
     SELECT COUNT(*) AS c FROM novels n
     JOIN novel_genres ng ON ng.novel_id = n.id
-    WHERE ng.genre_id = ? AND n.published = 1`).get(genre.id).c;
-  const novels = browseCards({ sort, genre: genre.slug, limit: per, offset: (page - 1) * per });
+    WHERE ng.genre_id = ? AND n.published = 1${type ? ' AND n.type = ?' : ''}`)
+    .get(...(type ? [genre.id, type] : [genre.id])).c;
+  const novels = browseCards({ sort, genre: genre.slug, type, limit: per, offset: (page - 1) * per });
   res.render('browse', {
     title: `Novels de ${genre.name} — ${site.name}`,
-    sort, genre: genre.slug, novels, page, pages: Math.max(1, Math.ceil(total / per)),
+    sort, genre: genre.slug, type, novels, page, pages: Math.max(1, Math.ceil(total / per)),
     total, basePath: `/genres/${genre.slug}`, heading: `Gênero: ${genre.name}`,
   });
 }));
@@ -307,27 +330,31 @@ app.get('/genres/:slug', wrap((req, res) => {
 
 app.get('/search', catalogRateLimit, wrap(async (req, res) => {
   const keyword = String(req.query.keyword || '').trim().slice(0, 180);
+  const type = WORK_TYPES.includes(req.query.type) ? req.query.type : '';
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const per = 24;
   let novels = [], total = 0, discoveryError = null, imported = 0;
+  if (keyword.length >= 2) access.recordSearch({ query: keyword, userKey: access.userKeyFor(req) });
   const findLocal = () => {
     if (!keyword) return;
     const like = `%${keyword}%`;
     total = db.prepare(`SELECT COUNT(*) AS c FROM novels n
-      WHERE n.published = 1 AND (n.title LIKE ? OR n.alt_title LIKE ? OR n.author_name LIKE ?)`).get(like, like, like).c;
+      WHERE n.published = 1 AND (n.title LIKE ? OR n.alt_title LIKE ? OR n.author_name LIKE ?)${type ? ' AND n.type = ?' : ''}`)
+      .get(...(type ? [like, like, like, type] : [like, like, like])).c;
     novels = cardRows(db.prepare(`SELECT ${NOVEL_CARD_FIELDS} FROM novels n
-      WHERE n.published = 1 AND (n.title LIKE ? OR n.alt_title LIKE ? OR n.author_name LIKE ?)
-      ORDER BY n.source_downloads DESC, n.views DESC LIMIT ? OFFSET ?`).all(like, like, like, per, (page - 1) * per));
+      WHERE n.published = 1 AND (n.title LIKE ? OR n.alt_title LIKE ? OR n.author_name LIKE ?)${type ? ' AND n.type = ?' : ''}
+      ORDER BY n.source_downloads DESC, n.views DESC LIMIT ? OFFSET ?`)
+      .all(...(type ? [like, like, like, type, per, (page - 1) * per] : [like, like, like, per, (page - 1) * per])));
   };
   findLocal();
   if (keyword.length >= 2 && (req.query.discover === '1' || total === 0)) {
-    const result = await discovery.searchAndImport(keyword, 18);
+    const result = await discovery.searchAndImport(keyword, 18, { types: type ? [type] : [] });
     if (result.ok) { imported = result.added; findLocal(); }
     else if (!total) discoveryError = 'A fonte externa não respondeu agora. Tente novamente ou consulte outro título.';
   }
   res.render('browse', {
     title: `Resultados para "${keyword}" — ${site.name}`,
-    sort: 'search', genre: 'all', novels, page, pages: Math.max(1, Math.ceil(total / per)),
+    sort: 'search', genre: 'all', type, novels, page, pages: Math.max(1, Math.ceil(total / per)),
     total, basePath: '/search', heading: keyword ? `Resultados para "${keyword}"` : 'Buscar no acervo',
     keyword, discoveryError, imported,
   });
@@ -337,10 +364,11 @@ app.get('/search', catalogRateLimit, wrap(async (req, res) => {
 app.get('/ajax/search', wrap((req, res) => {
   const keyword = String(req.query.keyword || '').trim();
   if (keyword.length < 2) return res.send('');
+  access.recordSearch({ query: keyword, userKey: access.userKeyFor(req) });
   const rows = db.prepare(`
-    SELECT slug, title, author_name, cover_url, status FROM novels
+    SELECT slug, title, author_name, cover_url, status, type, is_adult FROM novels
     WHERE published = 1 AND (title LIKE ? OR alt_title LIKE ?)
-    ORDER BY views DESC LIMIT 6`).all(`%${keyword}%`, `%${keyword}%`);
+    ORDER BY source_downloads DESC, views DESC LIMIT 6`).all(`%${keyword}%`, `%${keyword}%`);
   res.render('partials/search-results', { rows, keyword, layout: false });
 }));
 
@@ -353,14 +381,17 @@ app.get('/book/:slug', wrap(async (req, res) => {
     return res.status(404).render('error', { title: 'Obra não encontrada', message: 'Esta obra não existe ou foi removida.' });
   }
 
-  if (!novel.description && String(novel.source_id || '').startsWith('openlibrary:')) {
-    const details = await catalog.getWorkDetails(novel.source_id);
-    if (details.ok && details.description) {
-      novel.description = details.description;
-      db.prepare('UPDATE novels SET description = ? WHERE id = ?').run(details.description, novel.id);
-    }
+  if (!novel.description && /^(gutenberg|openlibrary|anilist|mangadex|wattpad):/.test(String(novel.source_id || ''))) {
+    try {
+      const details = await catalog.getWorkDetails(novel.source_id);
+      if (details.ok && details.description) {
+        novel.description = details.description;
+        db.prepare('UPDATE novels SET description = ? WHERE id = ?').run(details.description, novel.id);
+      }
+    } catch { /* fonte fora do ar: a ficha segue com os metadados locais */ }
   }
 
+  access.recordAccess({ novelId: novel.id, sourceId: novel.source_id || null, kind: 'view', userKey: access.userKeyFor(req) });
   db.prepare('UPDATE novels SET views = views + 1 WHERE id = ?').run(novel.id);
   novel.views += 1;
 
@@ -437,6 +468,7 @@ app.get('/book/:slug/chapter-:num', wrap(async (req, res) => {
   if (!chapter) return res.status(404).render('error', { title: 'Capítulo não encontrado', message: 'Este capítulo não existe ou ainda não foi publicado.' });
 
   db.prepare("UPDATE chapters SET views = views + 1 WHERE id = ?").run(chapter.id);
+  access.recordAccess({ novelId: novel.id, sourceId: novel.source_id || null, kind: 'read', userKey: access.userKeyFor(req) });
 
   const prev = db.prepare(`
     SELECT number FROM chapters WHERE novel_id = ? AND number < ? AND status = 'published'
@@ -624,6 +656,7 @@ app.post('/ajax/download', requireAuth, wrap((req, res) => {
   if (!novel) return res.status(404).json({ error: 'Obra não encontrada.' });
   const r = discovery.createDownload(req.user.id, novel);
   if (!r.ok) return res.status(400).json({ error: r.error });
+  access.recordAccess({ novelId: novel.id, sourceId: novel.source_id || null, kind: 'download', userKey: access.userKeyFor(req) });
   res.json({ ok: true, size: fmtBytes(r.size), files: r.files });
 }));
 
@@ -654,7 +687,7 @@ app.post('/ajax/user-sync', requireAuth, wrap(async (req, res) => {
 /* Alternar biblioteca — ~ add-bookmark / remove-bookmark */
 app.post('/ajax/bookmark', requireAuth, wrap((req, res) => {
   const novelId = Number(req.body.novelId);
-  const novel = db.prepare('SELECT id FROM novels WHERE id = ? AND published = 1').get(novelId);
+  const novel = db.prepare('SELECT id, source_id FROM novels WHERE id = ? AND published = 1').get(novelId);
   if (!novel) return res.status(404).json({ error: 'Obra não encontrada.' });
   const exists = db.prepare('SELECT 1 AS x FROM bookmarks WHERE user_id = ? AND novel_id = ?').get(req.user.id, novelId);
   if (exists) {
@@ -662,6 +695,7 @@ app.post('/ajax/bookmark', requireAuth, wrap((req, res) => {
     return res.json({ bookmarked: false });
   }
   db.prepare('INSERT INTO bookmarks (user_id, novel_id) VALUES (?, ?)').run(req.user.id, novelId);
+  access.recordAccess({ novelId, sourceId: novel.source_id || null, kind: 'bookmark', userKey: access.userKeyFor(req) });
   res.json({ bookmarked: true });
 }));
 
@@ -828,6 +862,8 @@ function readNovelForm(req) {
   for (const f of NOVEL_FORM_FIELDS) data[f] = String(req.body[f] || '').trim();
   data.title = data.title || '';
   data.description = String(req.body.description || '').trim();
+  data.type = WORK_TYPES.includes(data.type) ? data.type : 'Novel';
+  data.is_adult = req.body.is_adult === 'on' || req.body.is_adult === '1' || req.body.is_adult === true ? 1 : 0;
   data.published = req.body.published === 'on' || req.body.published === '1' ? 1 : 0;
   const genreIds = [].concat(req.body.genres || []).map(Number).filter(Boolean);
   return { data, genreIds };
@@ -861,11 +897,11 @@ app.post('/dashboard/works', requireRole('author', 'admin'), wrap((req, res) => 
 
   const slug = uniqueSlug('novels', slugify(data.title));
   const info = db.prepare(`
-    INSERT INTO novels (slug, title, alt_title, author_name, artist, description, cover_url, status, type, language, owner_id, published, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    INSERT INTO novels (slug, title, alt_title, author_name, artist, description, cover_url, status, type, language, is_adult, owner_id, published, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(slug, data.title, data.alt_title, data.author_name, data.artist, data.description,
       data.cover_url, data.status || 'Ongoing', data.type || 'Novel', data.language || 'pt',
-      req.user.id, data.published, now());
+      data.is_adult, req.user.id, data.published, now());
   const novelId = Number(info.lastInsertRowid);
 
   const cover = saveCover(req, novelId);
@@ -897,11 +933,11 @@ app.post('/dashboard/works/:id/edit', requireRole('author', 'admin'), wrap((req,
   const cover = saveCover(req, novel.id);
   db.prepare(`
     UPDATE novels SET slug = ?, title = ?, alt_title = ?, author_name = ?, artist = ?, description = ?,
-      cover_url = ?, status = ?, type = ?, language = ?, published = ?, updated_at = ?
+      cover_url = ?, status = ?, type = ?, language = ?, is_adult = ?, published = ?, updated_at = ?
     WHERE id = ?`)
     .run(slug, data.title, data.alt_title, data.author_name, data.artist, data.description,
       cover || data.cover_url || novel.cover_url, data.status || 'Ongoing', data.type || 'Novel',
-      data.language || 'pt', data.published, now(), novel.id);
+      data.language || 'pt', data.is_adult, data.published, now(), novel.id);
   setNovelGenres(novel.id, genreIds);
   res.redirect(`/dashboard/works/${novel.id}`);
 }));
@@ -1039,6 +1075,7 @@ app.get('/admin', requireRole('admin'), wrap(async (req, res) => {
     comments: db.prepare('SELECT COUNT(*) AS c FROM comments').get().c,
     reports: db.prepare('SELECT COUNT(*) AS c FROM reports').get().c,
     downloads: db.prepare('SELECT COUNT(*) AS c FROM downloads').get().c,
+    accesses: db.prepare("SELECT COUNT(*) AS c FROM work_accesses WHERE created_at >= datetime('now', '-45 days')").get().c,
   };
   const downloadsSize = db.prepare('SELECT COALESCE(SUM(size_bytes),0) AS s FROM downloads').get().s;
   const works = cardRows(db.prepare(`
@@ -1052,12 +1089,13 @@ app.get('/admin', requireRole('admin'), wrap(async (req, res) => {
     ORDER BY r.created_at DESC LIMIT 20`).all();
   const sync = db.prepare('SELECT * FROM sync_state WHERE id = 1').get();
   const logs = tailDiscovery(30);
+  const signals = access.getAccessSignals({ days: 45, limit: 8 });
   const aiModelInfo = config.provider.catalog === 'gutendex'
     ? `${catalog.PROVIDER_NAME} — metadados verificáveis, sem chave`
     : config.provider.catalog === 'ai'
       ? (config.provider.aiModel || ai.currentModel() || '(auto-seleção pendente)')
       : config.provider.name;
-  res.render('admin/index', { title: `Administração — ${site.name}`, stats, works, ownerMap, reports, sync, logs, configWarnings: config.warnings, downloadsSize, aiModelInfo, catalogMode: config.provider.catalog });
+  res.render('admin/index', { title: `Administração — ${site.name}`, stats, works, ownerMap, reports, sync, logs, signals, configWarnings: config.warnings, downloadsSize, aiModelInfo, catalogMode: config.provider.catalog });
 }));
 
 app.post('/admin/sync-now', requireRole('admin'), wrap(async (req, res) => {
@@ -1073,16 +1111,52 @@ app.post('/admin/sync-now', requireRole('admin'), wrap(async (req, res) => {
  * Requer login (a chave nunca vai ao cliente; a cota é protegida).
  */
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, service: site.name, provider: config.provider.catalog, titles: db.prepare('SELECT COUNT(*) AS count FROM novels WHERE published = 1').get().count });
+  res.json({
+    ok: true,
+    service: site.name,
+    provider: config.provider.catalog,
+    catalog: catalog.PROVIDER_NAME,
+    sources: catalog.ALL_SOURCES,
+    types: WORK_TYPES,
+    titles: db.prepare('SELECT COUNT(*) AS count FROM novels WHERE published = 1').get().count,
+  });
 });
 
 app.get('/api/titles', (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 180);
   const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 24));
-  const like = `%${q}%`;
-  const rows = db.prepare(`SELECT title, slug, author_name AS author, cover_url, source_url, source_id, language
-    FROM novels WHERE published = 1 AND (? = '' OR title LIKE ? OR author_name LIKE ?)
-    ORDER BY source_downloads DESC, title ASC LIMIT ?`).all(q, like, like, limit);
+  const { types, invalid } = parseTypeList(req.query.type || req.query.types);
+  if (invalid.length) {
+    return res.status(400).json({ error: `Tipo inválido: ${invalid.join(', ')}. Tipos aceitos: ${WORK_TYPES.join(', ')}.` });
+  }
+  const adultRaw = req.query.adult ?? req.query.is_adult ?? req.query.include_adult;
+  const where = ['published = 1'];
+  const params = [];
+  if (q) {
+    const like = `%${q}%`;
+    where.push('(title LIKE ? OR alt_title LIKE ? OR author_name LIKE ?)');
+    params.push(like, like, like);
+  }
+  if (types.length) {
+    where.push(`type IN (${types.map(() => '?').join(', ')})`);
+    params.push(...types);
+  }
+  if (adultRaw !== undefined && adultRaw !== '') {
+    const val = String(adultRaw).toLowerCase();
+    if (['1', 'true', 'sim', 'yes', 'only'].includes(val)) where.push('is_adult = 1');
+    else if (['0', 'false', 'nao', 'não', 'no', 'exclude'].includes(val)) where.push('is_adult = 0');
+    else return res.status(400).json({ error: 'Parâmetro adult inválido (use 1 ou 0).' });
+  }
+  const sortKey = String(req.query.sort || 'popular').toLowerCase();
+  const order = sortKey === 'recent' ? 'COALESCE(source_updated_at, updated_at) DESC, id DESC'
+    : sortKey === 'title' ? 'title ASC'
+      : sortKey === 'updated' ? 'updated_at DESC, id DESC'
+        : 'source_downloads DESC, views DESC, title ASC';
+  const rows = db.prepare(`
+    SELECT title, slug, author_name AS author, cover_url, source_url, source_id, language,
+      type, is_adult, provider, status, source_downloads, source_updated_at, updated_at
+    FROM novels WHERE ${where.join(' AND ')}
+    ORDER BY ${order} LIMIT ?`).all(...params, limit);
   res.json({ count: rows.length, titles: rows });
 });
 
@@ -1090,9 +1164,28 @@ app.get('/api/search', catalogRateLimit, wrap(async (req, res) => {
   const q = String(req.query.q || req.query.keyword || '').trim().slice(0, 180);
   const limit = Math.min(18, Math.max(1, parseInt(req.query.limit, 10) || 6));
   if (q.length < 2) return res.status(400).json({ error: 'Informe o parâmetro "q" com pelo menos 2 caracteres.' });
-  const r = await catalog.searchWorks({ query: q, limit });
+  const { types, invalid } = parseTypeList(req.query.type || req.query.types);
+  if (invalid.length) {
+    return res.status(400).json({ error: `Tipo inválido: ${invalid.join(', ')}. Tipos aceitos: ${WORK_TYPES.join(', ')}.` });
+  }
+  const adultParam = String(req.query.adult ?? '').toLowerCase();
+  const includeParam = String(req.query.include_adult ?? '').toLowerCase();
+  const adultOnly = ['1', 'true', 'only'].includes(String(req.query.adult_only ?? '').toLowerCase()) || adultParam === 'only';
+  const includeAdult = !(['0', 'false', 'exclude', 'no'].includes(adultParam) || ['0', 'false', 'no'].includes(includeParam));
+  access.recordSearch({ query: q, userKey: access.userKeyFor(req) });
+  const r = await discovery.searchCatalog({ query: q, limit, types, includeAdult, adultOnly });
   if (!r.ok) return res.status(502).json({ error: 'A fonte bibliográfica está temporariamente indisponível.', provider: r.provider });
-  res.json({ query: q, provider: r.provider, verified: true, count: r.works.length, works: r.works });
+  res.json({
+    query: q,
+    provider: r.provider,
+    providers: r.providers || [],
+    verified: true,
+    count: r.works.length,
+    total: r.total,
+    updated: r.updated || 0,
+    priority: r.signals,
+    works: r.works,
+  });
 }));
 
 /** Modelos listados pela API + seleção atual (uso interno/admin). */
@@ -1113,7 +1206,7 @@ app.post('/admin/search-test', requireRole('admin'), wrap(async (req, res) => {
   const q = String(req.body.q || '').trim();
   if (!q) return res.redirect('/admin');
   const limit = Math.min(8, Math.max(1, parseInt(req.body.limit, 10) || 4));
-  const r = await catalog.searchWorks({ query: q, limit });
+  const r = await discovery.searchCatalog({ query: q, limit, refreshRecurring: false });
   res.render('admin/search-test', {
     title: `Teste de busca — ${site.name}`,
     q, results: r.ok ? r.works : null,
@@ -1132,7 +1225,7 @@ app.post('/admin/integration-check', requireRole('admin'), wrap(async (req, res)
     title: `Diagnóstico da integração — ${site.name}`,
     q: INTEGRATION_MESSAGE,
     results: null,
-    diagnostic: usingCatalog ? 'Método HTTP: GET https://gutendex.com/books?search=<termo>&copyright=false\n\nAutenticação: não exige chave.\n\nRetorno: results[] com id, title, authors, summaries, subjects, languages, formats e download_count. Cada item mantém source_id=gutenberg:<id> e link oficial para verificação.' : (r.ok ? r.text : null),
+    diagnostic: usingCatalog ? 'Método HTTP: APIs públicas sem chave — GET https://gutendex.com/books, GET https://openlibrary.org/search.json, POST https://graphql.anilist.co, GET https://api.mangadex.org/manga e GET https://www.wattpad.com/api/v3/stories\n\nAutenticação: não exige chave.\n\nRetorno: títulos, autores, sinopses, tipos (Novel, Light Novel, Web Novel, Original, Manga, Manhwa, Manhua, Fanfic, Comic) e sinal de +18. Cada item mantém source_id=<fonte>:<id> e link oficial para verificação.' : (r.ok ? r.text : null),
     provider: usingCatalog ? catalog.PROVIDER_NAME : (r.model || null),
     error: usingCatalog || r.ok ? null : r.text,
   });

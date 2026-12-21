@@ -5,8 +5,8 @@
     <a class="search-result-item" href="/book/<%= n.slug %>">
       <% if (n.cover_url) { %><img src="<%= n.cover_url %>" alt="" loading="lazy"><% } %>
       <span class="sr-info">
-        <strong><%= n.title %></strong>
-        <small><%= n.author_name %> · <%= n.status %></small>
+        <strong><%= n.title %><% if (n.is_adult) { %> <span class="adult-chip" style="position:static;display:inline-block;margin-left:4px">18+</span><% } %></strong>
+        <small><%= n.author_name %> · <%= n.type && n.type !== 'Novel' ? n.type : (n.status || '') %></small>
       </span>
     </a>
   <% }) %>

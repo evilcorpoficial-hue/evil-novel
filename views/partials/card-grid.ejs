@@ -20,8 +20,8 @@
             <h2 class="novel-title"><%= n.title %></h2>
             <p class="novel-author"><%= n.author_name %></p>
             <div class="novel-meta">
-              <span class="chapter-count"><%= n.chapterCount ? helpers.fmt(n.chapterCount) + ' cap.' : 'Livro' %></span>
-              <% if (n.source === 'api') { %><span class="verified-label" title="Metadados com fonte verificável">✓ Verificado</span><% } else { %><span class="rating" title="<%= n.ratingAvg %>/10">★ <%= n.ratingAvg || '—' %></span><% } %>
+              <span class="chapter-count"><%= n.type && n.type !== 'Novel' ? n.type : (n.chapterCount ? 'Novel' : 'Livro') %><% if (n.chapterCount) { %> · <%= helpers.fmt(n.chapterCount) %> cap.<% } %></span>
+              <% if (n.source === 'api') { %><span class="verified-label" title="Metadados com fonte verificável<%= n.provider ? ' (' + n.provider + ')' : '' %>">✓ Verificado</span><% } else { %><span class="rating" title="<%= n.ratingAvg %>/10">★ <%= n.ratingAvg || '—' %></span><% } %>
             </div>
           </div>
         </a>

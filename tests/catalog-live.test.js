@@ -24,8 +24,16 @@ test('fonte externa devolve título, autor e URL real verificáveis', { timeout:
   assert.ok(work.title.length > 2);
   assert.ok(work.author.length > 2);
   assert.equal(work.verified, true);
-  assert.match(work.source_id, /^(gutenberg|openlibrary):/);
-  assert.match(work.source_url, /^https:\/\/(www\.)?(gutenberg\.org|openlibrary\.org)\//);
+  assert.match(work.source_id, /^(gutenberg|openlibrary|anilist|mangadex|wattpad):/);
+  const domainsBySource = {
+    gutenberg: /^https:\/\/(www\.)?gutenberg\.org\//,
+    openlibrary: /^https:\/\/(www\.)?openlibrary\.org\//,
+    anilist: /^https:\/\/anilist\.co\//,
+    mangadex: /^https:\/\/mangadex\.org\//,
+    wattpad: /^https:\/\/(www\.)?wattpad\.com\//,
+  };
+  const sourcePrefix = work.source_id.split(':')[0];
+  assert.match(work.source_url, domainsBySource[sourcePrefix]);
   console.log(`Fonte usada no teste: ${result.provider}; título: ${work.title}; autor: ${work.author}`);
 });
 

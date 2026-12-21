@@ -1,7 +1,7 @@
 {
   "name": "evil-novel",
   "version": "0.1.0",
-  "description": "Catálogo e leitor de livros reais com dados verificáveis do Project Gutenberg.",
+  "description": "Catálogo multi-fonte e leitor de obras reais com dados verificáveis (Gutendex, Open Library, AniList, MangaDex e Wattpad).",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

@@ -8,6 +8,7 @@
     <div class="stat-card"><strong><%= helpers.fmt(stats.chapters) %></strong><span>capítulos (<%= helpers.fmt(stats.drafts) %> rascunhos)</span></div>
     <div class="stat-card"><strong><%= helpers.fmt(stats.comments) %></strong><span>comentários</span></div>
     <div class="stat-card"><strong><%= helpers.fmt(stats.reports) %></strong><span>denúncias</span></div>
+    <div class="stat-card"><strong><%= helpers.fmt(stats.accesses || 0) %></strong><span>acessos (45 dias)</span></div>
   </div>
 
   <section class="admin-section">
@@ -22,6 +23,7 @@
       <div class="sync-item"><span>Próxima (12h)</span><strong><%= sync.next_run ? new Date(sync.next_run).toLocaleString('pt-BR') : '—' %></strong></div>
       <div class="sync-item"><span>Status</span><strong class="<%= sync.last_status === 'ok' ? 'status-ok' : 'status-bad' %>"><%= sync.last_status %></strong></div>
       <div class="sync-item"><span>Obras adicionadas</span><strong><%= sync.works_added %></strong></div>
+      <div class="sync-item"><span>Obras atualizadas</span><strong><%= sync.works_updated || 0 %></strong></div>
       <div class="sync-item"><span>Capítulos novos</span><strong><%= sync.chapters_added %></strong></div>
       <div class="sync-item"><span>Espaço em downloads</span><strong><%= (downloadsSize / (1024*1024)).toFixed(1) %> MB</strong></div>
       <form method="post" action="/admin/sync-now" class="inline-form">
@@ -42,6 +44,33 @@
       <% if (catalogMode === 'ai') { %><a class="btn btn-sm btn-outline" href="/api/models" target="_blank" rel="noopener noreferrer">Ver modelos da API (JSON)</a><% } else { %><a class="btn btn-sm btn-outline" href="/api/search?q=Jane%20Austen" target="_blank" rel="noopener noreferrer">Ver API de títulos (JSON)</a><% } %>
     </div>
     <p class="result-count">Modelo em uso: <%= aiModelInfo %> — contrato da integração em <code>INTEGRACAO-API.md</code>.</p>
+  </section>
+
+  <section class="admin-section">
+    <h2>Sinais de acesso recorrentes <small>(últimos 45 dias · anonimizados)</small></h2>
+    <%
+      const sig = typeof signals !== 'undefined' && signals ? signals : { queries: [], works: [], genres: [], types: [], sourceIds: [] };
+      const hasSignals = (sig.queries && sig.queries.length) || (sig.works && sig.works.length) || (sig.genres && sig.genres.length) || (sig.types && sig.types.length);
+    %>
+    <p class="result-count">Buscas repetidas, obras recorrentes, gêneros, tipos e fontes mais acessados orientam a atualização de metadados e a descoberta de novas obras (sem armazenar IP bruto).</p>
+    <% if (!hasSignals) { %>
+      <p class="empty-note">Ainda não há acessos recorrentes suficientes. Os sinais aparecem conforme os usuários buscam e abrem obras.</p>
+    <% } else { %>
+      <div class="log-list">
+        <% (sig.queries || []).slice(0, 8).forEach(q => { %>
+          <div class="log-line"><span class="log-op">busca</span><span class="log-msg"><strong><%= q.query %></strong> — <%= q.hits %> acesso(s)</span></div>
+        <% }) %>
+        <% (sig.works || []).slice(0, 8).forEach(w => { %>
+          <div class="log-line"><span class="log-op">obra</span><span class="log-msg"><a href="/book/<%= w.slug %>"><%= w.title %></a><% if (w.source_id) { %> <small><%= w.source_id %></small><% } %> — <%= w.hits %> acesso(s)</span></div>
+        <% }) %>
+        <% (sig.genres || []).slice(0, 6).forEach(g => { %>
+          <div class="log-line"><span class="log-op">gênero</span><span class="log-msg"><%= g.name %> — <%= g.score %> acesso(s)</span></div>
+        <% }) %>
+        <% (sig.types || []).slice(0, 6).forEach(t => { %>
+          <div class="log-line"><span class="log-op">tipo</span><span class="log-msg"><%= t.type %> — <%= t.score %> acesso(s)</span></div>
+        <% }) %>
+      </div>
+    <% } %>
   </section>
 
   <section class="admin-section">

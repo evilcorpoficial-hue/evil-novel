@@ -35,8 +35,8 @@
         </label>
         <label>Tipo
           <select name="type">
-            <% ['Novel','Light Novel','Web Novel','Original'].forEach(t => { %>
-              <option value="<%= t %>" <%= novel?.type === t ? 'selected' : '' %>><%= t %></option>
+            <% (typeof workTypes !== 'undefined' ? workTypes : ['Novel','Light Novel','Web Novel','Original','Manga','Manhwa','Manhua','Fanfic','Comic']).forEach(t => { %>
+              <option value="<%= t %>" <%= (novel?.type || 'Novel') === t ? 'selected' : '' %>><%= t %></option>
             <% }) %>
           </select>
         </label>
@@ -71,7 +71,11 @@
         </select>
       </fieldset>
 
-      <label class="check-row span-2">
+      <label class="check-row">
+        <input type="checkbox" name="is_adult" <%= novel?.is_adult ? 'checked' : '' %>>
+        Conteúdo adulto (+18) — exibe o selo 18+ sem bloquear o acesso
+      </label>
+      <label class="check-row">
         <input type="checkbox" name="published" <%= !novel || novel.published ? 'checked' : '' %>>
         Obra visível no catálogo público
       </label>

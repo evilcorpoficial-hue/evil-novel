@@ -25,7 +25,32 @@ const SITE_URL = (process.env.SITE_URL || 'https://evilcorpoficial-hue.github.io
 const USER_AGENT = 'EvilNovelStaticBuild/1.0 (public-domain catalog; https://github.com/evilcorpoficial-hue/evil-novel)';
 const BUILD_YEAR = new Date().getFullYear();
 
+const WORK_TYPES = ['Novel', 'Light Novel', 'Web Novel', 'Original', 'Manga', 'Manhwa', 'Manhua', 'Fanfic', 'Comic'];
+const TYPE_LABELS = {
+  Novel: 'Livro / Novel',
+  'Light Novel': 'Light Novel',
+  'Web Novel': 'Web Novel',
+  Original: 'Original',
+  Manga: 'Mangá',
+  Manhwa: 'Manhwa',
+  Manhua: 'Manhua',
+  Fanfic: 'Fanfic',
+  Comic: 'Quadrinhos',
+};
+const LANGUAGE_LABELS = {
+  en: 'Inglês', ja: 'Japonês', ko: 'Coreano', zh: 'Chinês',
+  pt: 'Português', es: 'Espanhol', fr: 'Francês',
+};
+const PROVIDER_HOSTS = {
+  AniList: ['anilist.co'],
+  MangaDex: ['mangadex.org'],
+  Wattpad: ['wattpad.com'],
+  'Project Gutenberg': ['gutenberg.org'],
+};
+
 let ALL_GENRES = [];
+let ALL_TYPES = [];
+let ALL_ADULT_COUNT = 0;
 
 /* ------------------------------------------------------------------ */
 /* utilidades                                                          */
@@ -104,6 +129,31 @@ function initialsForBook(book) {
   return initials(book.title);
 }
 
+function typeSlug(type) {
+  return slugify(type || 'Novel') || 'novel';
+}
+
+function typeLabel(type) {
+  return TYPE_LABELS[type] || type || 'Obra';
+}
+
+function languageLabel(code) {
+  const key = String(code || '').toLowerCase();
+  return LANGUAGE_LABELS[key] || (key ? key.toUpperCase() : 'Não informado');
+}
+
+function isOfficialSourceUrl(provider, sourceUrl) {
+  try {
+    const url = new URL(sourceUrl);
+    if (url.protocol !== 'https:') return false;
+    const hosts = PROVIDER_HOSTS[provider] || [];
+    const host = url.hostname.toLowerCase();
+    return hosts.some(allowed => host === allowed || host.endsWith(`.${allowed}`));
+  } catch {
+    return false;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* download e cache                                                    */
 /* ------------------------------------------------------------------ */
@@ -159,7 +209,42 @@ async function getBookCover(meta) {
 
 async function loadCatalog() {
   const books = [];
+  const seen = new Set();
   for (const meta of BOOK_META) {
+    if (!meta || !meta.slug || !meta.title || !meta.author) {
+      throw new Error('Entrada de catálogo inválida: slug, título e autor são obrigatórios.');
+    }
+    if (seen.has(meta.slug)) throw new Error(`Slug duplicado no catálogo: ${meta.slug}`);
+    seen.add(meta.slug);
+
+    const externalOnly = !meta.gutenbergId;
+    const type = meta.type || 'Novel';
+    if (!WORK_TYPES.includes(type)) throw new Error(`Tipo inválido para "${meta.title}": ${type}`);
+    const base = {
+      ...meta,
+      type,
+      isAdult: meta.isAdult === true,
+      provider: meta.provider || 'Project Gutenberg',
+      sourceId: meta.sourceId || `gutenberg:${meta.gutenbergId}`,
+      externalOnly,
+      chapters: [],
+      words: 0,
+      cover: null,
+      genreSlugs: (meta.genres || []).map(slugify).filter(Boolean),
+    };
+
+    if (externalOnly) {
+      if (!isOfficialSourceUrl(base.provider, meta.sourceUrl)) {
+        throw new Error(`Link oficial inválido para "${meta.title}" (${base.provider}).`);
+      }
+      if (!/^(anilist|mangadex|wattpad):/.test(String(base.sourceId || ''))) {
+        throw new Error(`sourceId externo inválido para "${meta.title}": ${base.sourceId}`);
+      }
+      books.push({ ...base, year: meta.year || null, sourceUrl: meta.sourceUrl });
+      console.log(`  ${meta.title}: ficha externa (${typeLabel(type)} · ${base.provider}${base.isAdult ? ' · 18+' : ''})`);
+      continue;
+    }
+
     const raw = await getBookText(meta);
     const chapters = splitBookText(raw, {
       startMarker: meta.startMarker,
@@ -168,11 +253,10 @@ async function loadCatalog() {
     if (!chapters.length) throw new Error(`Não foi possível dividir o texto de ${meta.title}.`);
     const words = chapters.reduce((total, chapter) => total + countWords(chapter.content), 0);
     books.push({
-      ...meta,
+      ...base,
       chapters,
       words,
       cover: null,
-      genreSlugs: meta.genres.map(slugify),
       sourceUrl: `https://www.gutenberg.org/ebooks/${meta.gutenbergId}`,
     });
     console.log(`  ${meta.title}: ${chapters.length} capítulos, ${fmt(words)} palavras`);
@@ -193,6 +277,14 @@ function buildGenres(books) {
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
+function buildTypeStats(books) {
+  const counts = new Map();
+  for (const book of books) counts.set(book.type, (counts.get(book.type) || 0) + 1);
+  return WORK_TYPES
+    .filter(type => counts.has(type))
+    .map(type => ({ type, label: typeLabel(type), slug: typeSlug(type), count: counts.get(type) }));
+}
+
 /* ------------------------------------------------------------------ */
 /* layout                                                              */
 /* ------------------------------------------------------------------ */
@@ -201,6 +293,10 @@ function headerHtml(base) {
   const genreLinks = ALL_GENRES.map(genre =>
     `<a href="${base}catalog/?genre=${genre.slug}">${esc(genre.name)} <span class="genre-count">${genre.count}</span></a>`
   ).join('');
+  const adultCount = ALL_ADULT_COUNT || 0;
+  const typeLinks = ALL_TYPES.map(type =>
+    `<a href="${base}catalog/?type=${encodeURIComponent(type.type)}">${esc(type.label)} <span class="genre-count">${type.count}</span></a>`
+  ).join('') + (adultCount ? `<a class="genre-link--adult" href="${base}catalog/?adult=1">Somente +18 <span class="genre-count">${adultCount}</span></a>` : '');
   return `<header class="site-header">
   <div class="container header-inner">
     <button class="nav-toggle" type="button" data-nav-toggle aria-label="Abrir menu" aria-expanded="false" aria-controls="main-nav"><span></span><span></span><span></span></button>
@@ -215,6 +311,10 @@ function headerHtml(base) {
         <li class="dropdown dropdown--wide">
           <a href="#" data-dropdown-toggle aria-expanded="false">Gêneros <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></a>
           <div class="dropdown-menu genre-grid">${genreLinks}</div>
+        </li>
+        <li class="dropdown dropdown--wide">
+          <a href="#" data-dropdown-toggle aria-expanded="false">Tipos <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></a>
+          <div class="dropdown-menu genre-grid">${typeLinks}</div>
         </li>
         <li><a href="${base}about/">Sobre</a></li>
       </ul>
@@ -237,16 +337,17 @@ function footerHtml(base) {
   <div class="container footer-inner">
     <div class="footer-brand">
       <a class="brand" href="${base}"><span class="brand-mark" aria-hidden="true">EN</span><span class="brand-name">Evil Novel</span></a>
-      <p>Um espaço para descobrir histórias reais, guardar favoritos e ler no seu ritmo — com transparência sobre a origem de cada obra.</p>
-      <span class="footer-source">Textos e capas: Project Gutenberg · Catálogo: Gutendex · Versão estática: GitHub Pages</span>
+      <p>Um espaço para descobrir histórias reais — clássicos com texto integral e obras contemporâneas com metadados verificados e link oficial — e guardar favoritos no seu navegador.</p>
+      <span class="footer-source">Textos e capas dos clássicos: Project Gutenberg · Metadados: AniList, MangaDex e Wattpad · Versão estática: GitHub Pages</span>
     </div>
     <div>
       <strong class="footer-heading">Descobrir</strong>
       <ul class="footer-links">
         <li><a href="${base}catalog/">Todo o acervo</a></li>
-        <li><a href="${base}catalog/?genre=classicos">Clássicos</a></li>
-        <li><a href="${base}catalog/?genre=terror">Terror</a></li>
-        <li><a href="${base}catalog/?genre=infantojuvenil">Infantojuvenil</a></li>
+        <li><a href="${base}catalog/?type=Manhwa">Mangás e manhwas</a></li>
+        <li><a href="${base}catalog/?type=Fanfic">Fanfics</a></li>
+        <li><a href="${base}catalog/?type=Light%20Novel">Light novels</a></li>
+        <li><a href="${base}catalog/?adult=1">Somente +18</a></li>
       </ul>
     </div>
     <div>
@@ -261,14 +362,16 @@ function footerHtml(base) {
       <strong class="footer-heading">Transparência</strong>
       <ul class="footer-links">
         <li><a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg ↗</a></li>
-        <li><a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex ↗</a></li>
+        <li><a href="https://anilist.co/" target="_blank" rel="noopener noreferrer">AniList ↗</a></li>
+        <li><a href="https://mangadex.org/" target="_blank" rel="noopener noreferrer">MangaDex ↗</a></li>
+        <li><a href="https://www.wattpad.com/" target="_blank" rel="noopener noreferrer">Wattpad ↗</a></li>
         <li><a href="https://github.com/evilcorpoficial-hue/evil-novel" target="_blank" rel="noopener noreferrer">Código no GitHub ↗</a></li>
       </ul>
     </div>
   </div>
   <div class="footer-base container">
     <span>© ${BUILD_YEAR} Evil Novel — projeto educacional.</span>
-    <span>Obras em domínio público; textos e capas pertencem aos seus acervos de origem.</span>
+    <span>Clássicos em domínio público no Gutenberg; as demais obras exibem apenas metadados e links oficiais. Capas e textos pertencem aos acervos de origem.</span>
   </div>
 </footer>`;
 }
@@ -319,23 +422,41 @@ function coverHtml(book, base, { large = false, eager = false } = {}) {
   if (book.cover) {
     return `<img src="${base}${book.cover}" alt="Capa de ${esc(book.title)}" width="240" height="360" ${eager ? '' : 'loading="lazy"'}>`;
   }
+  if (book.externalOnly) {
+    const typeClass = typeSlug(book.type);
+    return `<span class="cover-fallback cover-fallback--external cover-fallback--${typeClass}${large ? ' cover-fallback--lg' : ''}" role="img" aria-label="Ficha de ${esc(book.title)} (${esc(typeLabel(book.type))})">
+      <span class="cover-type">${esc(typeLabel(book.type))}</span>
+      <span class="cover-initials">${esc(initialsForBook(book))}</span>
+      ${book.isAdult ? '<span class="cover-adult">18+</span>' : ''}
+      <span class="cover-note">metadados · link oficial</span>
+    </span>`;
+  }
   return `<span class="cover-fallback${large ? ' cover-fallback--lg' : ''}">${esc(initialsForBook(book))}</span>`;
 }
 
 function cardHtml(book, base) {
-  const search = normalizeSearch(`${book.title} ${book.author} ${book.genres.join(' ')} ${book.year}`);
-  return `<article class="novel-card" data-book="${book.slug}" data-genres="${book.genreSlugs.join(' ')}" data-search="${esc(search)}">
+  const search = normalizeSearch(`${book.title} ${book.author} ${book.genres.join(' ')} ${book.year || ''} ${book.type} ${typeLabel(book.type)} ${book.provider}`);
+  const metaLeft = book.externalOnly ? 'Link oficial' : `${book.chapters.length} cap.`;
+  const verified = book.externalOnly ? `✓ ${esc(book.provider)}` : '✓ Domínio público';
+  const verifiedTitle = book.externalOnly
+    ? `Metadados públicos e link oficial em ${esc(book.provider)}`
+    : 'Texto público no Project Gutenberg';
+  return `<article class="novel-card${book.isAdult ? ' is-adult' : ''}" data-book="${esc(book.slug)}" data-type="${esc(book.type)}" data-adult="${book.isAdult ? '1' : '0'}" data-genres="${book.genreSlugs.join(' ')}" data-search="${esc(search)}">
   <a class="novel-card-link" href="${base}book/${book.slug}/" title="${esc(book.title)}">
     <div class="novel-cover">
       ${coverHtml(book, base)}
-      <span class="cover-action" aria-hidden="true">Ver obra →</span>
+      <span class="cover-action" aria-hidden="true">${book.externalOnly ? 'Ver ficha →' : 'Ver obra →'}</span>
     </div>
     <div class="novel-card-body">
       <h2 class="novel-title">${esc(book.title)}</h2>
       <p class="novel-author">${esc(book.author)}</p>
       <div class="novel-meta">
-        <span class="chapter-count">${book.chapters.length} cap.</span>
-        <span class="verified-label" title="Texto público no Project Gutenberg">✓ Domínio público</span>
+        <span class="type-chip">${esc(typeLabel(book.type))}</span>
+        ${book.isAdult ? '<span class="adult-chip">18+</span>' : ''}
+      </div>
+      <div class="novel-meta novel-meta--sub">
+        <span class="chapter-count">${metaLeft}</span>
+        <span class="verified-label" title="${verifiedTitle}">${verified}</span>
       </div>
     </div>
   </a>
@@ -344,6 +465,14 @@ function cardHtml(book, base) {
 
 function gridHtml(books, base, { ranked = false } = {}) {
   return `<div class="card-grid${ranked ? ' card-grid--ranked' : ''}">${books.map(book => cardHtml(book, base)).join('\n')}</div>`;
+}
+
+function typeShortcutsHtml(base, books) {
+  const adultCount = books.filter(book => book.isAdult).length;
+  const pills = ALL_TYPES.map(type =>
+    `<a class="type-pill" href="${base}catalog/?type=${encodeURIComponent(type.type)}"><span>${esc(type.label)}</span><small>${type.count}</small></a>`
+  ).join('');
+  return `<div class="type-shortcuts" aria-label="Explorar por tipo">${pills}<a class="type-pill type-pill--adult" href="${base}catalog/?adult=1"><span>Somente +18</span><small>${adultCount}</small></a></div>`;
 }
 
 function genreLinks(book, base) {
@@ -358,13 +487,25 @@ function genreLinks(book, base) {
 
 function buildHome(books) {
   const base = '';
-  const featured = books.find(book => book.featured) || books[0];
-  const highlights = [...books]
-    .sort((a, b) => (Number(b.featured) || 0) - (Number(a.featured) || 0))
-    .slice(0, 6);
+  const classics = books.filter(book => !book.externalOnly);
+  const external = books.filter(book => book.externalOnly);
+  const featured = books.find(book => book.featured) || classics[0] || books[0];
   const authors = new Set(books.map(book => book.author)).size;
-  const chapters = books.reduce((total, book) => total + book.chapters.length, 0);
-  const words = books.reduce((total, book) => total + book.words, 0);
+  const chapters = classics.reduce((total, book) => total + book.chapters.length, 0);
+  const words = classics.reduce((total, book) => total + book.words, 0);
+  const featuredClassics = [...classics]
+    .sort((a, b) => (Number(b.featured) || 0) - (Number(a.featured) || 0))
+    .slice(0, 2);
+  const formatPicks = ['Manhwa', 'Manga', 'Light Novel', 'Fanfic']
+    .map(type => external.find(book => book.type === type && book.isAdult) || external.find(book => book.type === type))
+    .filter(Boolean);
+  const highlights = [...featuredClassics, ...formatPicks].slice(0, 6);
+  const showcaseSlugs = [
+    'killing-stalking', 'solo-leveling', 'dormant-desires', 'a-new-feeling-draco-malfoy-fanfic',
+    'the-beginning-after-the-end', 'come-back-to-me-mafia-romance', 'redo-of-healer-light-novel',
+    'chainsaw-man', 'float', 'tamen-de-gushi', 'goth-girl-and-the-jock', 'yakuza-date-night',
+  ];
+  const showcase = showcaseSlugs.map(slug => external.find(book => book.slug === slug)).filter(Boolean);
 
   const featuredCover = featured.cover
     ? `<img src="${base}${featured.cover}" alt="Capa de ${esc(featured.title)}" width="285" height="392">`
@@ -373,16 +514,16 @@ function buildHome(books) {
   const body = `<section class="hero">
   <div class="container hero-grid">
     <div class="hero-copy">
-      <span class="eyebrow"><span class="live-dot"></span> Acervo de domínio público no GitHub Pages</span>
+      <span class="eyebrow"><span class="live-dot"></span> Catálogo multi-fonte no GitHub Pages</span>
       <h1>Histórias <em>reais.</em><br>Leitura do seu jeito.</h1>
-      <p class="hero-lead">Descubra clássicos com texto integral, autoria e origem verificáveis. Salve favoritos, ajuste a leitura e continue de onde parou — tudo direto no navegador, sem cadastro.</p>
+      <p class="hero-lead">Clássicos com texto integral e fichas verificadas de novels, light novels, mangás, manhwas, manhuas, fanfics, quadrinhos e obras +18 sinalizadas. Salve favoritos, ajuste a leitura e continue de onde parou — tudo direto no navegador, sem cadastro.</p>
       <form class="hero-search" action="${base}search/" role="search">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="search" name="q" placeholder="Título ou autor — ex.: Jane Austen" aria-label="Buscar título ou autor" required minlength="2">
+        <input type="search" name="q" placeholder="Título, autor ou tipo — ex.: manhwa" aria-label="Buscar título, autor ou gênero" required minlength="2">
         <button class="btn btn-primary" type="submit">Explorar acervo</button>
       </form>
       <div class="hero-proof">
-        <span>✓ Textos do Project Gutenberg</span><span>✓ Sem cadastro ou chave de API</span><span>✓ Leitura personalizável</span>
+        <span>✓ Clássicos com texto integral</span><span>✓ Mangás, manhwas, fanfics e +18 com link oficial</span><span>✓ Sem cadastro ou chave de API</span>
       </div>
     </div>
     <div class="hero-showcase">
@@ -399,10 +540,10 @@ function buildHome(books) {
     </div>
   </div>
   <div class="container hero-stats" aria-label="Números do acervo">
-    <div><strong>${fmt(books.length)}</strong><span>obras para ler</span></div>
+    <div><strong>${fmt(books.length)}</strong><span>obras no acervo</span></div>
     <div><strong>${fmt(authors)}</strong><span>autores no acervo</span></div>
-    <div><strong>${fmt(chapters)}</strong><span>capítulos disponíveis</span></div>
-    <div class="source-stat"><span>FONTE DOS TEXTOS</span><strong>Project Gutenberg <small>+ Gutendex</small></strong></div>
+    <div><strong>${fmt(classics.length)}</strong><span>obras com texto integral</span></div>
+    <div class="source-stat"><span>FONTES DO CATÁLOGO</span><strong>Project Gutenberg <small>+ AniList · MangaDex · Wattpad</small></strong></div>
   </div>
 </section>
 
@@ -414,12 +555,31 @@ function buildHome(books) {
   <div class="continue-strip" data-home-continue></div>
 </section>
 
+<section class="container home-section" data-home-signals hidden>
+  <div class="section-head">
+    <div><span class="section-kicker">NO SEU NAVEGADOR</span><h2>Acessos recorrentes</h2></div>
+    <a class="see-all" href="${base}catalog/?sort=access">Ver priorizados →</a>
+  </div>
+  <p class="signal-note">Prioridade e descobertas calculadas localmente a partir das obras que você abriu, salvou ou leu e das buscas e filtros que usou. Nada é enviado para servidores.</p>
+  <div class="card-grid" data-home-signals-grid></div>
+</section>
+
 <section class="container home-section" id="destaques">
   <div class="section-head">
     <div><span class="section-kicker">ESCOLHAS PARA COMEÇAR</span><h2><a href="${base}catalog/">Destaques do acervo</a></h2></div>
     <a class="see-all" href="${base}catalog/">Ver todo o acervo →</a>
   </div>
   ${gridHtml(highlights, base)}
+</section>
+
+<section class="container home-section" id="formatos">
+  <div class="section-head">
+    <div><span class="section-kicker">ALÉM DOS CLÁSSICOS</span><h2><a href="${base}catalog/?type=Manhwa">Mangás, manhwas, fanfics e +18</a></h2></div>
+    <a class="see-all" href="${base}catalog/">Explorar por tipo →</a>
+  </div>
+  <p class="signal-note">Fichas com metadados reais de AniList, MangaDex e Wattpad e link para a página oficial. Obras +18 levam o selo 18+; nenhum texto ou capa protegida é copiado para este site.</p>
+  ${typeShortcutsHtml(base, books)}
+  ${gridHtml(showcase, base)}
 </section>
 
 <section class="container home-section" id="acervo">
@@ -433,19 +593,19 @@ function buildHome(books) {
 <section class="container home-section publish-cta">
   <div class="cta-box">
     <span class="section-kicker">LEITURA SEM COMPLICAÇÃO</span>
-    <h2>Seu próximo clássico começa com uma busca.</h2>
-    <p>Os textos, capas e metadados vêm do <a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>, com catálogo público do <a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex</a>. Nenhum título ou trecho é gerado por IA. Seus favoritos e o progresso de leitura ficam salvos apenas neste navegador.</p>
+    <h2>Seu próximo clássico — ou seu próximo manhwa — começa com uma busca.</h2>
+    <p>Os textos e capas dos clássicos vêm do <a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>, com catálogo público do <a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex</a>. Mangás, manhwas, manhuas, light novels, fanfics, quadrinhos e obras +18 entram como fichas com metadados reais de <a href="https://anilist.co/" target="_blank" rel="noopener noreferrer">AniList</a>, <a href="https://mangadex.org/" target="_blank" rel="noopener noreferrer">MangaDex</a> e <a href="https://www.wattpad.com/" target="_blank" rel="noopener noreferrer">Wattpad</a>, sempre com link para a página oficial. Nenhum título ou trecho é gerado por IA. Seus favoritos e o progresso de leitura ficam salvos apenas neste navegador.</p>
     <div class="cta-actions">
       <a class="btn btn-primary" href="${base}catalog/">Explorar o acervo</a>
       <a class="btn btn-outline" href="${base}library/">Abrir minha estante</a>
     </div>
-    <small class="provider-credit">${fmt(words)} palavras em ${fmt(books.length)} obras de domínio público · site estático publicado pelo GitHub Pages</small>
+    <small class="provider-credit">${fmt(classics.length)} clássicos com ${fmt(chapters)} capítulos e ${fmt(words)} palavras · ${fmt(external.length)} fichas externas, sendo ${fmt(ALL_ADULT_COUNT)} obras +18 sinalizadas · site estático no GitHub Pages</small>
   </div>
 </section>`;
 
   return layout({
-    title: 'Evil Novel — Clássicos reais para ler online',
-    description: 'Leia clássicos em domínio público do Project Gutenberg com texto integral, favoritos locais e leitura personalizável. Sem cadastro.',
+    title: 'Evil Novel — Clássicos, mangás, manhwas, fanfics e +18',
+    description: 'Clássicos em domínio público com texto integral e fichas verificadas de mangás, manhwas, light novels, fanfics, quadrinhos e obras +18 com link oficial. Sem cadastro.',
     base,
     body,
     fullTitle: true,
@@ -454,24 +614,49 @@ function buildHome(books) {
 
 function buildCatalog(books) {
   const base = '../';
+  const classicCount = books.filter(book => !book.externalOnly).length;
+  const externalCount = books.length - classicCount;
   const options = ALL_GENRES.map(genre =>
     `<option value="${genre.slug}">${esc(genre.name)} (${genre.count})</option>`
+  ).join('');
+  const typeOptions = ALL_TYPES.map(type =>
+    `<option value="${esc(type.type)}">${esc(type.label)} (${type.count})</option>`
   ).join('');
   const body = `<div class="container page" data-catalog-page>
   <nav class="breadcrumb" aria-label="Trilha"><a href="${base}">Início</a><span>/</span><span class="current">Acervo</span></nav>
   <div class="browse-head">
     <span class="section-kicker">ACERVO COMPLETO</span>
     <h1>Todo o acervo</h1>
-    <p class="browse-lead">${fmt(books.length)} obras em domínio público com texto integral. Filtre por título, autor ou gênero.</p>
+    <p class="browse-lead">${fmt(books.length)} obras: ${fmt(classicCount)} clássicos em domínio público com texto integral e ${fmt(externalCount)} fichas de mangás, manhwas, manhuas, light novels, web novels, originais, fanfics, quadrinhos e +18 com metadados reais e link oficial. Filtre por título, autor, tipo, gênero ou classificação.</p>
   </div>
+  ${typeShortcutsHtml(base, books)}
   <div class="catalog-toolbar">
+    <label class="catalog-field catalog-field--grow">
+      <span class="sr-only">Filtrar por título, autor ou gênero</span>
+      <input type="search" placeholder="Filtrar por título, autor ou gênero" data-catalog-search autocomplete="off">
+    </label>
     <label class="catalog-field">
-      <span class="sr-only">Filtrar por título ou autor</span>
-      <input type="search" placeholder="Filtrar por título ou autor" data-catalog-search autocomplete="off">
+      <span class="sr-only">Tipo de obra</span>
+      <select data-catalog-type><option value="">Todos os tipos</option>${typeOptions}</select>
     </label>
     <label class="catalog-field">
       <span class="sr-only">Gênero</span>
       <select data-catalog-genre><option value="">Todos os gêneros</option>${options}</select>
+    </label>
+    <label class="catalog-field">
+      <span class="sr-only">Classificação</span>
+      <select data-catalog-audience>
+        <option value="">Todos os públicos</option>
+        <option value="1">Somente +18</option>
+        <option value="0">Sem +18</option>
+      </select>
+    </label>
+    <label class="catalog-field">
+      <span class="sr-only">Ordenar</span>
+      <select data-catalog-sort>
+        <option value="">Ordem do acervo</option>
+        <option value="access">Acessos recorrentes (local)</option>
+      </select>
     </label>
     <span class="catalog-count" data-catalog-count>${fmt(books.length)} obras</span>
   </div>
@@ -482,7 +667,7 @@ function buildCatalog(books) {
 </div>`;
   return layout({
     title: 'Todo o acervo',
-    description: 'Explore todos os clássicos em domínio público disponíveis para leitura no Evil Novel.',
+    description: 'Explore clássicos em domínio público, mangás, manhwas, manhuas, light novels, fanfics, quadrinhos e obras +18 do Evil Novel.',
     base,
     body,
   });
@@ -490,11 +675,13 @@ function buildCatalog(books) {
 
 function buildBook(book, books) {
   const base = '../../';
+  const isExternal = Boolean(book.externalOnly);
   const related = books
     .filter(other => other.slug !== book.slug)
     .map(other => {
       let score = 0;
       if (other.author === book.author) score += 2;
+      if (other.type === book.type) score += 1;
       for (const genre of other.genreSlugs) if (book.genreSlugs.includes(genre)) score += 1;
       return { other, score };
     })
@@ -506,10 +693,69 @@ function buildBook(book, books) {
     `<li><a href="${base}book/${book.slug}/chapter-${chapter.number}/"><span class="archive-bullet" aria-hidden="true"></span><span class="archive-text">${esc(chapterLabel(chapter))}</span></a></li>`
   ).join('');
 
-  const body = `<div class="container page">
+  const firstGenreSlug = book.genreSlugs[0];
+  const firstGenreName = book.genres[0] || 'Acervo';
+  const sourceLink = `<a href="${esc(book.sourceUrl)}" target="_blank" rel="noopener noreferrer" data-official-link data-book-slug="${esc(book.slug)}">${esc(book.provider)} ↗</a>`;
+  const metaRows = [
+    `<li><span class="meta-label">Autor:</span><span>${esc(book.author)}</span></li>`,
+    `<li class="genre-row"><span class="meta-label">Gêneros:</span>${genreLinks(book, base)}</li>`,
+    `<li><span class="meta-label">Publicação:</span><span>${esc(book.year || 'Não informada')}</span></li>`,
+    `<li><span class="meta-label">Idioma:</span><span>${esc(isExternal ? languageLabel(book.language) : 'Inglês (texto original)')}</span></li>`,
+    `<li><span class="meta-label">Tipo:</span><span>${esc(typeLabel(book.type))}</span></li>`,
+    isExternal
+      ? `<li><span class="meta-label">Classificação:</span><span>${book.isAdult ? '<span class="adult-badge">18+</span> Somente para adultos' : 'Livre'}</span></li>`
+      : `<li><span class="meta-label">Capítulos:</span><span>${fmt(book.chapters.length)}</span></li>`,
+    `<li><span class="meta-label">Fonte:</span>${sourceLink}</li>`,
+  ].join('\n            ');
+
+  const rateInfo = isExternal
+    ? `<span>${esc(typeLabel(book.type))}</span><span class="meta-sep">•</span>
+            <span>${esc(book.year || 'Ano não informado')}</span><span class="meta-sep">•</span>
+            <span>${esc(book.provider)}</span><span class="meta-sep">•</span>
+            <span>${book.isAdult ? '18+' : 'Livre'}</span>`
+    : `<span>${esc(book.year || 'Ano não informado')}</span><span class="meta-sep">•</span>
+            <span>${fmt(book.chapters.length)} capítulos</span><span class="meta-sep">•</span>
+            <span>${fmt(book.words)} palavras</span>`;
+
+  const actions = isExternal
+    ? `<a class="btn btn-primary btn-read" href="${esc(book.sourceUrl)}" target="_blank" rel="noopener noreferrer" data-official-link data-book-slug="${esc(book.slug)}">Ver na fonte oficial (${esc(book.provider)}) ↗</a>
+            <button class="btn btn-outline" type="button" data-bookmark="${esc(book.slug)}" aria-pressed="false"><span data-bookmark-label>+ Minha estante</span></button>`
+    : `<a class="btn btn-primary btn-read" href="${base}book/${book.slug}/chapter-1/">Ler agora <span>→</span></a>
+            <button class="btn btn-outline" type="button" data-bookmark="${esc(book.slug)}" aria-pressed="false"><span data-bookmark-label>+ Minha estante</span></button>
+            <a class="btn btn-outline" href="${esc(book.sourceUrl)}" target="_blank" rel="noopener noreferrer" data-official-link data-book-slug="${esc(book.slug)}">Baixar no Gutenberg ↗</a>`;
+
+  const hostingPanel = isExternal
+    ? `<div class="hosting-panel">
+            <p class="hosting-note"><strong>Ficha de catálogo.</strong> O Evil Novel exibe apenas metadados públicos e o link para a página oficial em ${esc(book.provider)}. O texto e as artes completos estão disponíveis somente na fonte de origem — nenhum conteúdo protegido é copiado ou hospedado aqui.</p>
+            ${book.isAdult ? '<p class="hosting-note">Obra sinalizada como <strong>+18</strong>. O acesso à fonte oficial é destinado apenas a maiores de 18 anos.</p>' : ''}
+            <p class="hosting-note">Salve na sua estante para encontrar depois: os favoritos ficam somente neste navegador. <a href="${base}library/">Abrir minha estante</a>.</p>
+          </div>`
+    : `<div class="hosting-panel">
+            <p class="hosting-note">Este é um site estático: favoritos e progresso ficam salvos somente neste navegador. <a href="${base}library/">Abrir minha estante</a>.</p>
+          </div>`;
+
+  const chaptersSection = isExternal
+    ? `<section class="book-chapters external-access">
+        <div class="section-head">
+          <div><span class="section-kicker">ONDE LER</span><h2>Conteúdo na fonte oficial</h2></div>
+        </div>
+        <p class="external-note">${esc(book.title)} está catalogada em ${esc(book.provider)}. Este site não hospeda capítulos nem imagens desta obra; use o botão abaixo para abrir a página oficial em uma nova aba.</p>
+        <div class="book-actions">
+          <a class="btn btn-primary" href="${esc(book.sourceUrl)}" target="_blank" rel="noopener noreferrer" data-official-link data-book-slug="${esc(book.slug)}">Abrir em ${esc(book.provider)} ↗</a>
+          <button class="btn btn-outline" type="button" data-bookmark="${esc(book.slug)}" aria-pressed="false"><span data-bookmark-label>+ Minha estante</span></button>
+        </div>
+      </section>`
+    : `<section class="book-chapters">
+        <div class="section-head">
+          <div><span class="section-kicker">LEIA ONLINE</span><h2>Capítulos <small>(${fmt(book.chapters.length)})</small></h2></div>
+        </div>
+        <ul class="archive-list">${chaptersHtml}</ul>
+      </section>`;
+
+  const body = `<div class="container page" data-book-page data-book-slug="${esc(book.slug)}" data-book-type="${esc(book.type)}" data-book-genres="${esc(book.genreSlugs.join(' '))}">
   <nav class="breadcrumb" aria-label="Trilha">
     <a href="${base}">Início</a><span>/</span>
-    <a href="${base}catalog/?genre=${book.genreSlugs[0]}">${esc(book.genres[0])}</a><span>/</span>
+    <a href="${base}catalog/${firstGenreSlug ? `?genre=${firstGenreSlug}` : ''}">${esc(firstGenreName)}</a><span>/</span>
     <span class="current">${esc(book.title)}</span>
   </nav>
   <div class="book-layout">
@@ -517,30 +763,19 @@ function buildBook(book, books) {
       <div class="book-header">
         <div class="book-cover">${coverHtml(book, base, { large: true, eager: true })}</div>
         <div class="book-intro">
-          <span class="section-kicker">OBRA EM DOMÍNIO PÚBLICO</span>
-          <h1>${esc(book.title)}</h1>
+          <span class="section-kicker">${isExternal ? `FICHA DE CATÁLOGO · ${esc(book.provider.toUpperCase())}` : 'OBRA EM DOMÍNIO PÚBLICO'}</span>
+          <h1>${esc(book.title)}${book.isAdult ? ' <span class="adult-badge">18+</span>' : ''}</h1>
           <p class="alt-title"><em>${esc(book.author)}</em></p>
           <div class="rate-info">
-            <span>${book.year}</span><span class="meta-sep">•</span>
-            <span>${fmt(book.chapters.length)} capítulos</span><span class="meta-sep">•</span>
-            <span>${fmt(book.words)} palavras</span>
+            ${rateInfo}
           </div>
           <ul class="book-meta">
-            <li><span class="meta-label">Autor:</span><span>${esc(book.author)}</span></li>
-            <li class="genre-row"><span class="meta-label">Gêneros:</span>${genreLinks(book, base)}</li>
-            <li><span class="meta-label">Publicação:</span><span>${book.year}</span></li>
-            <li><span class="meta-label">Idioma:</span><span>Inglês (texto original)</span></li>
-            <li><span class="meta-label">Capítulos:</span><span>${fmt(book.chapters.length)}</span></li>
-            <li><span class="meta-label">Fonte:</span><a href="${book.sourceUrl}" target="_blank" rel="noopener noreferrer">Project Gutenberg ↗</a></li>
+            ${metaRows}
           </ul>
           <div class="book-actions">
-            <a class="btn btn-primary btn-read" href="${base}book/${book.slug}/chapter-1/">Ler agora <span>→</span></a>
-            <button class="btn btn-outline" type="button" data-bookmark="${book.slug}" aria-pressed="false"><span data-bookmark-label>+ Minha estante</span></button>
-            <a class="btn btn-outline" href="${book.sourceUrl}" target="_blank" rel="noopener noreferrer">Baixar no Gutenberg ↗</a>
+            ${actions}
           </div>
-          <div class="hosting-panel">
-            <p class="hosting-note">Este é um site estático: favoritos e progresso ficam salvos somente neste navegador. <a href="${base}library/">Abrir minha estante</a>.</p>
-          </div>
+          ${hostingPanel}
           <div class="book-share">
             <span>Compartilhar:</span>
             <button class="btn btn-xs btn-outline" type="button" data-share-copy>Copiar link</button>
@@ -552,12 +787,7 @@ function buildBook(book, books) {
         <h2>Sinopse</h2>
         <div class="desc-text">${esc(book.description)}</div>
       </section>
-      <section class="book-chapters">
-        <div class="section-head">
-          <div><span class="section-kicker">LEIA ONLINE</span><h2>Capítulos <small>(${fmt(book.chapters.length)})</small></h2></div>
-        </div>
-        <ul class="archive-list">${chaptersHtml}</ul>
-      </section>
+      ${chaptersSection}
       <section class="related">
         <h2>Você também pode gostar</h2>
         ${gridHtml(related, base)}
@@ -604,7 +834,7 @@ function buildChapter(book, chapter, index) {
     ? `<a class="btn btn-sm btn-primary" href="${base}book/${book.slug}/chapter-${next.number}/">Próximo capítulo →</a>`
     : `<span class="end-note">Você chegou ao final desta obra.</span>`;
 
-  const body = `<div class="reader-page" data-reader-page data-book-slug="${book.slug}" data-book-title="${esc(book.title)}" data-book-author="${esc(book.author)}" data-chapter-number="${chapter.number}" data-chapter-title="${esc(chapter.title || '')}" data-total-chapters="${book.chapters.length}">
+  const body = `<div class="reader-page" data-reader-page data-book-slug="${book.slug}" data-book-title="${esc(book.title)}" data-book-author="${esc(book.author)}" data-book-type="${esc(book.type)}" data-book-genres="${esc(book.genreSlugs.join(' '))}" data-chapter-number="${chapter.number}" data-chapter-title="${esc(chapter.title || '')}" data-total-chapters="${book.chapters.length}">
   <div class="container reader-head">
     <nav class="breadcrumb" aria-label="Trilha">
       <a href="${base}">Início</a><span>/</span>
@@ -696,23 +926,34 @@ ${paragraphs}
 
 function buildSearch(books) {
   const base = '../';
+  const typeOptions = ALL_TYPES.map(type =>
+    `<option value="${esc(type.type)}">${esc(type.label)} (${type.count})</option>`
+  ).join('');
   const body = `<div class="container page" data-search-page>
   <nav class="breadcrumb" aria-label="Trilha"><a href="${base}">Início</a><span>/</span><span class="current">Buscar</span></nav>
   <div class="browse-head">
     <span class="section-kicker">BUSCA NO ACERVO</span>
     <h1>Encontrar uma obra</h1>
-    <p class="browse-lead">Busque por título, autor ou gênero. A procura é feita no seu navegador, sem enviar dados para servidores.</p>
+    <p class="browse-lead">Busque por título, autor, gênero ou tipo — de clássicos a mangás, manhwas, fanfics, quadrinhos e obras +18. A procura é feita no seu navegador e os termos recorrentes ficam apenas neste dispositivo para priorizar resultados.</p>
   </div>
   <form class="search-page-form" action="${base}search/" method="get" role="search" data-search-form>
-    <label class="sr-only" for="search-page-input">Buscar título ou autor</label>
-    <input id="search-page-input" type="search" name="q" placeholder="Ex.: Sherlock Holmes, terror, Jane Austen" autocomplete="off" data-search-input>
+    <label class="sr-only" for="search-page-input">Buscar título, autor, gênero ou tipo</label>
+    <input id="search-page-input" type="search" name="q" placeholder="Ex.: Sherlock Holmes, terror, manhwa, fanfic" autocomplete="off" data-search-input>
+    <label class="sr-only" for="search-page-type">Tipo de obra</label>
+    <select id="search-page-type" data-search-type aria-label="Filtrar por tipo de obra"><option value="">Todos os tipos</option>${typeOptions}</select>
+    <label class="sr-only" for="search-page-audience">Classificação</label>
+    <select id="search-page-audience" data-search-audience aria-label="Filtrar por classificação">
+      <option value="">Todos os públicos</option>
+      <option value="1">Somente +18</option>
+      <option value="0">Sem +18</option>
+    </select>
     <button class="btn btn-primary" type="submit">Buscar</button>
   </form>
   <div class="search-page-meta">
     <p class="result-count" data-search-count>${fmt(books.length)} obras no acervo</p>
-    <a class="btn btn-xs btn-outline" data-gutenberg-search href="https://www.gutenberg.org/ebooks/search/?query=" target="_blank" rel="noopener noreferrer">Buscar também no Project Gutenberg ↗</a>
+    <a class="btn btn-xs btn-outline" data-gutenberg-search href="https://www.gutenberg.org/ebooks/search/?query=" target="_blank" rel="noopener noreferrer">Buscar clássicos no Project Gutenberg ↗</a>
   </div>
-  <p class="catalog-filter-empty" data-search-empty hidden>Nenhuma obra do acervo corresponde à busca. Tente outro termo ou procure diretamente no <a data-gutenberg-search-link href="https://www.gutenberg.org/ebooks/search/?query=" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>.</p>
+  <p class="catalog-filter-empty" data-search-empty hidden>Nenhuma obra do acervo corresponde à busca. Tente outro termo, ajuste os filtros ou procure diretamente no <a data-gutenberg-search-link href="https://www.gutenberg.org/ebooks/search/?query=" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>. <button type="button" class="linklike" data-search-clear>Limpar busca e filtros</button></p>
   <div data-search-grid>
     ${gridHtml(books, base)}
   </div>
@@ -720,7 +961,7 @@ function buildSearch(books) {
 </div>`;
   return layout({
     title: 'Buscar no acervo',
-    description: 'Busque por título, autor ou gênero no catálogo de clássicos em domínio público do Evil Novel.',
+    description: 'Busque por título, autor, gênero ou tipo no catálogo do Evil Novel: clássicos, mangás, manhwas, manhuas, light novels, fanfics, quadrinhos e obras +18.',
     base,
     body,
   });
@@ -733,7 +974,7 @@ function buildLibrary() {
   <div class="browse-head">
     <span class="section-kicker">SALVA NESTE NAVEGADOR</span>
     <h1>Minha estante</h1>
-    <p class="browse-lead">Seus favoritos e o ponto de leitura ficam guardados apenas neste navegador. Nada é enviado para servidores e ninguém mais tem acesso.</p>
+    <p class="browse-lead">Seus favoritos e o ponto de leitura dos clássicos ficam guardados apenas neste navegador. Obras externas aparecem como fichas com link oficial. Nada é enviado para servidores e ninguém mais tem acesso.</p>
   </div>
   <section class="home-section">
     <div class="section-head"><div><span class="section-kicker">DE ONDE VOCÊ PAROU</span><h2>Continuar lendo</h2></div></div>
@@ -747,7 +988,7 @@ function buildLibrary() {
   </section>
   <div class="catalog-empty" data-library-empty>
     <span class="empty-icon" aria-hidden="true">✦</span>
-    <div><strong>Sua estante está vazia.</strong><p>As obras que você salvar e o progresso de leitura aparecerão aqui.</p></div>
+    <div><strong>Sua estante está vazia.</strong><p>As obras que você salvar e o progresso de leitura dos clássicos aparecerão aqui.</p></div>
     <a class="btn btn-sm btn-outline" href="${base}catalog/">Explorar o acervo</a>
   </div>
   <noscript><p class="catalog-filter-empty">A estante local precisa de JavaScript para funcionar.</p></noscript>
@@ -762,32 +1003,42 @@ function buildLibrary() {
 
 function buildAbout(books) {
   const base = '../';
-  const chapters = books.reduce((total, book) => total + book.chapters.length, 0);
+  const classics = books.filter(book => !book.externalOnly);
+  const external = books.filter(book => book.externalOnly);
+  const chapters = classics.reduce((total, book) => total + book.chapters.length, 0);
+  const adultCount = books.filter(book => book.isAdult).length;
+  const providers = Array.from(new Set(external.map(book => book.provider))).sort();
   const body = `<div class="container page prose-page">
   <nav class="breadcrumb" aria-label="Trilha"><a href="${base}">Início</a><span>/</span><span class="current">Sobre</span></nav>
   <div class="browse-head">
     <span class="section-kicker">TRANSPARÊNCIA</span>
     <h1>Sobre o Evil Novel</h1>
-    <p class="browse-lead">Um catálogo e leitor de clássicos em domínio público, publicado de graça como site estático no GitHub Pages.</p>
+    <p class="browse-lead">Um catálogo de histórias reais — clássicos em domínio público com texto integral e fichas verificadas de mangás, manhwas, fanfics, quadrinhos e obras +18 com link oficial — publicado de graça como site estático no GitHub Pages.</p>
   </div>
   <div class="prose">
     <section>
       <h2>O que você encontra aqui</h2>
-      <p>O acervo reúne ${fmt(books.length)} obras em domínio público, com ${fmt(chapters)} capítulos e texto integral para leitura online. Os títulos e autores são reais e vieram de fontes bibliográficas públicas; nenhum título, autor ou trecho foi inventado por IA.</p>
+      <p>O acervo reúne <strong>${fmt(books.length)} obras reais</strong>: ${fmt(classics.length)} clássicos em domínio público com ${fmt(chapters)} capítulos e texto integral para leitura online, e ${fmt(external.length)} fichas de catálogo de novels, light novels, web novels, originais, mangás, manhwas, manhuas, fanfics e quadrinhos, sendo ${fmt(adultCount)} obras sinalizadas com o selo <strong>18+</strong>. São nove tipos de obra, e todos os títulos, autores e sinopses vêm de fontes públicas verificáveis — nenhum título, autor ou trecho foi inventado por IA.</p>
     </section>
     <section>
-      <h2>De onde vêm os textos e as capas</h2>
-      <p>Os textos, capas e metadados vêm do <a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>, a mais antiga biblioteca digital de livros de domínio público. O catálogo público é consultado pelo <a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex</a>, uma API aberta sobre o acervo do Gutenberg. As obras estão disponíveis em inglês, no idioma original em que foram catalogadas.</p>
+      <h2>De onde vêm os textos, metadados e capas</h2>
+      <p>Os textos integrais, capas e metadados dos clássicos vêm do <a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>, a mais antiga biblioteca digital de livros de domínio público. O catálogo público é consultado pelo <a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex</a>, uma API aberta sobre o acervo do Gutenberg. Esses clássicos estão disponíveis em inglês, no idioma original em que foram catalogados.</p>
+      <p>As fichas das obras contemporâneas usam apenas metadados públicos e o link para a página oficial em ${providers.map(name => `<strong>${esc(name)}</strong>`).join(', ')}. Nenhum capítulo, texto integral ou capa protegida dessas obras é copiado ou hospedado neste site: a leitura acontece na fonte de origem, em uma nova aba. Para obras +18, o acesso ao conteúdo completo é destinado apenas a maiores de 18 anos.</p>
+    </section>
+    <section>
+      <h2>Como funcionam o selo 18+ e a priorização local</h2>
+      <p>Obras +18 recebem um chip <strong>18+</strong> nos cards e um selo na página da obra, sem bloquear a navegação. Você pode filtrar o catálogo e a busca por <em>Somente +18</em> ou <em>Sem +18</em>.</p>
+      <p>Para ajudar você a encontrar o que interessa, a versão estática registra de forma anônima, <strong>apenas no localStorage deste navegador</strong>, quais fichas foram abertas, salvas ou lidas e quais termos de busca, tipos e gêneros foram usados. Esses acessos recorrentes ordenam o catálogo e os destaques locais; nada é enviado para servidores e você pode apagar esses dados limpando os dados do site no navegador.</p>
     </section>
     <section>
       <h2>Por que este site é estático</h2>
       <p>O GitHub Pages hospeda apenas arquivos estáticos (HTML, CSS e JavaScript), sem servidor Node, banco de dados ou login. Para caber nesse formato, esta versão não tem contas, comentários nem downloads controlados pelo servidor. Em troca, é gratuita, rápida e não precisa de nenhuma chave de API.</p>
-      <p>Seus favoritos e o ponto de leitura ficam salvos no <strong>localStorage</strong> do próprio navegador. Se você trocar de navegador ou apagar os dados do site, essa estante local é perdida. A versão completa do projeto, com cadastro, comentários, biblioteca e sincronização, continua no repositório e pode ser executada por conta própria.</p>
+      <p>Seus favoritos e o ponto de leitura ficam salvos no <strong>localStorage</strong> do próprio navegador. Se você trocar de navegador ou apagar os dados do site, essa estante local é perdida. A versão completa do projeto, com cadastro, comentários, biblioteca, sincronização multi-fonte e API de busca, continua no repositório e pode ser executada por conta própria.</p>
     </section>
     <section>
       <h2>Código e licença</h2>
       <p>O código está disponível em <a href="https://github.com/evilcorpoficial-hue/evil-novel" target="_blank" rel="noopener noreferrer">github.com/evilcorpoficial-hue/evil-novel</a>. A cada atualização na branch principal, uma automação do GitHub Actions baixa os textos do Gutenberg, gera as páginas estáticas e publica no GitHub Pages.</p>
-      <p>Os textos e capas são de domínio público ou pertencem aos seus acervos de origem. O código do projeto é aberto para fins educacionais.</p>
+      <p>Os textos e capas dos clássicos são de domínio público; os metadados e as obras das demais fontes pertencem aos seus acervos de origem. O código do projeto é aberto para fins educacionais.</p>
     </section>
     <section>
       <h2>O que significa “domínio público”?</h2>
@@ -796,12 +1047,13 @@ function buildAbout(books) {
   </div>
   <div class="cta-actions about-actions">
     <a class="btn btn-primary" href="${base}catalog/">Explorar o acervo</a>
+    <a class="btn btn-outline" href="${base}catalog/?adult=1">Ver obras +18</a>
     <a class="btn btn-outline" href="https://github.com/evilcorpoficial-hue/evil-novel" target="_blank" rel="noopener noreferrer">Ver código no GitHub ↗</a>
   </div>
 </div>`;
   return layout({
     title: 'Sobre o projeto',
-    description: 'Como funciona o Evil Novel: clássicos em domínio público do Project Gutenberg em um site estático no GitHub Pages.',
+    description: 'Como funciona o Evil Novel: clássicos em domínio público do Project Gutenberg, fichas multi-fonte com metadados e links oficiais, selo 18+ e priorização local no GitHub Pages.',
     base,
     body,
   });
@@ -855,12 +1107,15 @@ async function main() {
   fs.copyFileSync(path.join(PUBLIC_DIR, 'img', 'favicon.svg'), path.join(OUT, 'assets', 'img', 'favicon.svg'));
 
   // catálogo
-  console.log('\nBaixando e dividindo os textos do Project Gutenberg...');
+  console.log('\nCarregando catálogo (clássicos do Gutenberg + fichas multi-fonte)...');
   const books = await loadCatalog();
   ALL_GENRES = buildGenres(books);
+  ALL_TYPES = buildTypeStats(books);
+  ALL_ADULT_COUNT = books.filter(book => book.isAdult).length;
 
-  console.log('\nBaixando capas...');
+  console.log('\nBaixando capas dos clássicos...');
   for (const book of books) {
+    if (book.externalOnly) continue;
     const cover = await getBookCover(book);
     if (cover) {
       const rel = `assets/covers/${book.slug}.jpg`;
@@ -888,19 +1143,26 @@ async function main() {
     });
   }
 
-  // dados para a estante local
+  // dados para a estante local e priorização por acessos recorrentes
   const catalog = books.map(book => ({
     slug: book.slug,
     title: book.title,
     author: book.author,
     year: book.year,
+    type: book.type,
+    typeLabel: typeLabel(book.type),
+    isAdult: Boolean(book.isAdult),
+    provider: book.provider,
+    externalOnly: Boolean(book.externalOnly),
+    sourceId: book.sourceId,
+    language: book.language || 'en',
     genres: book.genres,
     genreSlugs: book.genreSlugs,
     description: book.description,
     cover: book.cover,
     chapters: book.chapters.map(chapter => ({ number: chapter.number, title: chapter.title })),
     words: book.words,
-    gutenbergId: book.gutenbergId,
+    gutenbergId: book.gutenbergId || null,
     sourceUrl: book.sourceUrl,
   }));
   fs.writeFileSync(path.join(OUT, 'catalog.json'), JSON.stringify(catalog), 'utf8');
