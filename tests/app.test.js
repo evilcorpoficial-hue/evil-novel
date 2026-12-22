@@ -67,6 +67,20 @@ test('health e home renderizam com catálogo e layout novo', async () => {
   assert.match(html, /Histórias <em>reais\.<\/em>/);
   assert.match(html, /Pride and Prejudice/);
   assert.match(html, /Open Library/);
+  assert.match(html, /id="novels-section"/);
+  assert.match(html, /\/covers\/alt\/pride-and-prejudice\.svg/);
+});
+
+test('capa alternativa SVG é gerada para obras sem capa da API', async () => {
+  const response = await request('/covers/alt/pride-and-prejudice.svg');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /^image\/svg\+xml/);
+  const svg = await response.text();
+  assert.match(svg, /^<svg/);
+  assert.match(svg, /Pride and Prejudice/);
+  assert.match(svg, /Jane Austen/);
+  const missing = await request('/covers/alt/nao-existe.svg');
+  assert.equal(missing.status, 404);
 });
 
 test('API pública lista títulos persistidos com fonte verificável', async () => {

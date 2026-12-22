@@ -534,7 +534,7 @@ novel = __locals.novel,
   name = __locals.name,
   title = __locals.title,
   cover_url = __locals.cover_url,
-  toUpperCase = __locals.toUpperCase,
+  altCover = __locals.altCover,
   source = __locals.source,
   is_adult = __locals.is_adult,
   alt_title = __locals.alt_title,
@@ -553,6 +553,7 @@ novel = __locals.novel,
   toLowerCase = __locals.toLowerCase,
   chapterCount = __locals.chapterCount,
   language = __locals.language,
+  toUpperCase = __locals.toUpperCase,
   first = __locals.first,
   number = __locals.number,
   last = __locals.last,
@@ -593,19 +594,13 @@ novel = __locals.novel,
     ;  }) 
     ; __append("<span class=\"current\">")
     ; __append(escapeFn( novel.title ))
-    ; __append("</span></nav>\n  <div class=\"book-layout\"><div class=\"book-main\"><div class=\"book-header\">\n    <div class=\"book-cover\">")
-    ;  if (novel.cover_url) { 
-    ; __append("<img src=\"")
-    ; __append(escapeFn( novel.cover_url ))
+    ; __append("</span></nav>\n  <div class=\"book-layout\"><div class=\"book-main\"><div class=\"book-header\">\n    <div class=\"book-cover\"><img src=\"")
+    ; __append(escapeFn( novel.cover_url || helpers.altCover(novel.slug) ))
     ; __append("\" alt=\"Capa de ")
     ; __append(escapeFn( novel.title ))
-    ; __append("\" data-cover-image>")
-    ;  } else { 
-    ; __append("<span class=\"cover-fallback cover-fallback--lg\">")
-    ; __append(escapeFn( novel.title.slice(0, 2).toUpperCase() ))
-    ; __append("</span>")
-    ;  } 
-    ; __append("</div>\n    <div class=\"book-intro\">\n      <span class=\"section-kicker\">")
+    ; __append("\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(novel.slug) ))
+    ; __append("\"></div>\n    <div class=\"book-intro\">\n      <span class=\"section-kicker\">")
     ; __append(escapeFn( novel.source === 'api' ? 'OBRA COM FONTE VERIFICÁVEL' : 'PUBLICAÇÃO INDEPENDENTE' ))
     ; __append("</span>\n      <h1>")
     ; __append(escapeFn( novel.title ))
@@ -1740,15 +1735,15 @@ function encode_char(c) {
   var __output = "";
   function __append(s) { if (s !== undefined && s !== null) __output += s }
   var __locals = (locals || {}),
-hot = __locals.hot,
+hero = __locals.hero,
+  hot = __locals.hot,
   length = __locals.length,
   slug = __locals.slug,
   cover_url = __locals.cover_url,
-  title = __locals.title,
-  slice = __locals.slice,
-  toUpperCase = __locals.toUpperCase,
-  author_name = __locals.author_name,
   helpers = __locals.helpers,
+  altCover = __locals.altCover,
+  title = __locals.title,
+  author_name = __locals.author_name,
   fmt = __locals.fmt,
   catalogStats = __locals.catalogStats,
   works = __locals.works,
@@ -1764,30 +1759,27 @@ hot = __locals.hot,
   forYou = __locals.forYou,
   novels = __locals.novels,
   showRank = __locals.showRank,
+  asianWorks = __locals.asianWorks,
+  novelsHome = __locals.novelsHome,
+  fanficsHome = __locals.fanficsHome,
   allGenres = __locals.allGenres,
   g = __locals.g,
   name = __locals.name,
   latest = __locals.latest,
   user = __locals.user,
   catalogProvider = __locals.catalogProvider;
-    ;  const featured = hot && hot.length ? hot[0] : null; 
+    ;  const featured = (typeof hero !== 'undefined' && hero) ? hero : (hot && hot.length ? hot[0] : null); 
     ; __append("\n<section class=\"hero\">\n  <div class=\"container hero-grid\">\n    <div class=\"hero-copy\">\n      <span class=\"eyebrow\"><span class=\"live-dot\"></span> Acervo conectado a fontes abertas de livros, quadrinhos e fanfics</span>\n      <h1>Histórias <em>reais.</em><br>Leitura do seu jeito.</h1>\n      <p class=\"hero-lead\">Descubra novels, light novels, mangás, manhwas, manhuas, fanfics e quadrinhos com origem verificável — inclusive obras +18 sinalizadas. Salve favoritos, personalize sua leitura e retome de onde parou.</p>\n      <form class=\"hero-search\" action=\"/search\" role=\"search\">\n        <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m21 21-4.3-4.3\"/></svg>\n        <input type=\"search\" name=\"keyword\" placeholder=\"Título ou autor — ex.: Jane Austen\" aria-label=\"Buscar título ou autor\" required minlength=\"2\">\n        <button class=\"btn btn-primary\" type=\"submit\">Explorar acervo</button>\n      </form>\n      <div class=\"hero-proof\">\n        <span>✓ Metadados verificáveis</span><span>✓ Sem chave de API</span><span>✓ Leitura personalizável</span>\n      </div>\n    </div>\n    <div class=\"hero-showcase\">\n      ")
     ;  if (featured) { 
     ; __append("\n        <div class=\"showcase-orbit orbit-one\"></div><div class=\"showcase-orbit orbit-two\"></div>\n        <a class=\"featured-book\" href=\"/book/")
     ; __append(escapeFn( featured.slug ))
-    ; __append("\">\n          <span class=\"featured-kicker\">DESTAQUE DO ACERVO</span>\n          <div class=\"featured-cover\">\n            ")
-    ;  if (featured.cover_url) { 
-    ; __append("<img src=\"")
-    ; __append(escapeFn( featured.cover_url ))
+    ; __append("\">\n          <span class=\"featured-kicker\">DESTAQUE DO ACERVO</span>\n          <div class=\"featured-cover\">\n            <img src=\"")
+    ; __append(escapeFn( featured.cover_url || helpers.altCover(featured.slug) ))
     ; __append("\" alt=\"Capa de ")
     ; __append(escapeFn( featured.title ))
-    ; __append("\" data-cover-image>")
-    ;  } else { 
-    ; __append("<span class=\"cover-fallback\">")
-    ; __append(escapeFn( featured.title.slice(0, 2).toUpperCase() ))
-    ; __append("</span>")
-    ;  } 
-    ; __append("\n            <span class=\"verified-seal\">✓ Origem verificada</span>\n          </div>\n          <div class=\"featured-info\">\n            <strong>")
+    ; __append("\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(featured.slug) ))
+    ; __append("\">\n            <span class=\"verified-seal\">✓ Origem verificada</span>\n          </div>\n          <div class=\"featured-info\">\n            <strong>")
     ; __append(escapeFn( featured.title ))
     ; __append("</strong>\n            <span>")
     ; __append(escapeFn( featured.author_name ))
@@ -1807,13 +1799,13 @@ hot = __locals.hot,
     ;  myDownloads.forEach(r => { 
     ; __append("<a class=\"continue-card\" href=\"/book/")
     ; __append(escapeFn( r.slug ))
-    ; __append("\">")
-    ;  if (r.cover_url) { 
-    ; __append("<img src=\"")
-    ; __append(escapeFn( r.cover_url ))
-    ; __append("\" alt=\"\" loading=\"lazy\">")
-    ;  } 
-    ; __append("<span class=\"continue-info\"><strong>")
+    ; __append("\"><img src=\"")
+    ; __append(escapeFn( r.cover_url || helpers.altCover(r.slug) ))
+    ; __append("\" alt=\"Capa de ")
+    ; __append(escapeFn( r.title ))
+    ; __append("\" loading=\"lazy\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(r.slug) ))
+    ; __append("\"><span class=\"continue-info\"><strong>")
     ; __append(escapeFn( r.title ))
     ; __append("</strong><small>")
     ; __append(escapeFn( r.files ))
@@ -1829,13 +1821,13 @@ hot = __locals.hot,
     ; __append(escapeFn( r.slug ))
     ; __append("/chapter-")
     ; __append(escapeFn( r.chapter_number ))
-    ; __append("\">")
-    ;  if (r.cover_url) { 
-    ; __append("<img src=\"")
-    ; __append(escapeFn( r.cover_url ))
-    ; __append("\" alt=\"\" loading=\"lazy\">")
-    ;  } 
-    ; __append("<span class=\"continue-info\"><strong>")
+    ; __append("\"><img src=\"")
+    ; __append(escapeFn( r.cover_url || helpers.altCover(r.slug) ))
+    ; __append("\" alt=\"Capa de ")
+    ; __append(escapeFn( r.title ))
+    ; __append("\" loading=\"lazy\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(r.slug) ))
+    ; __append("\"><span class=\"continue-info\"><strong>")
     ; __append(escapeFn( r.title ))
     ; __append("</strong><small>Cap. ")
     ; __append(escapeFn( r.chapter_number ))
@@ -1850,6 +1842,24 @@ hot = __locals.hot,
     ; __append("\n  <section class=\"container home-section\" id=\"foryou-section\">\n    <div class=\"section-head\"><div><span class=\"section-kicker\">CURADORIA PESSOAL</span><h2>Para você</h2></div><button class=\"btn btn-xs btn-outline\" data-user-sync>Atualizar recomendações</button></div>\n    <p class=\"result-count\">Sugestões baseadas nas suas leituras, favoritos e preferências.</p>\n    <div id=\"foryou-cards\">")
     ; __append( include('partials/card-grid', { novels: forYou, showRank: false }) )
     ; __append("</div>\n  </section>\n")
+    ;  } 
+    ; __append("\n\n")
+    ;  if (asianWorks && asianWorks.length) { 
+    ; __append("\n<section class=\"container home-section\" id=\"asian-section\">\n  <div class=\"section-head\">\n    <div><span class=\"section-kicker\">PRIORIDADE DA HOME · MANHWA · MANGÁ · MANHUA · LIGHT NOVEL · WEB NOVEL</span><h2>Obras asiáticas</h2></div>\n    <div class=\"type-pills\">\n      <a href=\"/sort/popular?type=Manhwa\">Manhwa</a>\n      <a href=\"/sort/popular?type=Manga\">Mangá</a>\n      <a href=\"/sort/popular?type=Manhua\">Manhua</a>\n      <a href=\"/sort/popular?type=Light%20Novel\">Light Novel</a>\n      <a href=\"/sort/popular?type=Web%20Novel\">Web Novel</a>\n    </div>\n  </div>\n  <div id=\"asian-cards\">")
+    ; __append( include('partials/card-grid', { novels: asianWorks, showRank: false }) )
+    ; __append("</div>\n</section>\n")
+    ;  } 
+    ; __append("\n\n")
+    ;  if (novelsHome && novelsHome.length) { 
+    ; __append("\n<section class=\"container home-section\" id=\"novels-section\">\n  <div class=\"section-head\">\n    <div><span class=\"section-kicker\">NOVELS · CLÁSSICOS · ORIGINAIS</span><h2><a href=\"/sort/popular?type=Novel\">Novels</a></h2></div>\n    <a class=\"see-all\" href=\"/sort/popular?type=Novel\">Ver novels →</a>\n  </div>\n  <div id=\"novels-cards\">")
+    ; __append( include('partials/card-grid', { novels: novelsHome, showRank: false }) )
+    ; __append("</div>\n</section>\n")
+    ;  } 
+    ; __append("\n\n")
+    ;  if (fanficsHome && fanficsHome.length) { 
+    ; __append("\n<section class=\"container home-section\" id=\"fanfics-section\">\n  <div class=\"section-head\">\n    <div><span class=\"section-kicker\">FANFICS · HISTÓRIAS DE FÃS</span><h2><a href=\"/sort/popular?type=Fanfic\">Fanfics</a></h2></div>\n    <a class=\"see-all\" href=\"/sort/popular?type=Fanfic\">Ver fanfics →</a>\n  </div>\n  <div id=\"fanfics-cards\">")
+    ; __append( include('partials/card-grid', { novels: fanficsHome, showRank: false }) )
+    ; __append("</div>\n</section>\n")
     ;  } 
     ; __append("\n\n<section class=\"container home-section\" id=\"hot-section\">\n  <div class=\"section-head\">\n    <div><span class=\"section-kicker\">DESTAQUES DA COMUNIDADE</span><h2><a href=\"/sort/hot\">Em destaque</a></h2></div>\n    <select data-genre-filter=\"/ajax/hot-novels\" data-target=\"#hot-cards\" class=\"genre-select\" aria-label=\"Filtrar destaques por gênero\"><option value=\"all\">Todos os gêneros</option>")
     ;  allGenres.forEach(g => { 
@@ -1909,13 +1919,13 @@ title = __locals.title,
     ; __append(escapeFn( site.name ))
     ; __append("\">\n  <meta property=\"og:title\" content=\"")
     ; __append(escapeFn( title ))
-    ; __append("\">\n  <meta property=\"og:type\" content=\"website\">\n  <link rel=\"icon\" href=\"/img/favicon.svg\" type=\"image/svg+xml\">\n  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n  <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n  <link href=\"https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap\" rel=\"stylesheet\">\n  <link rel=\"stylesheet\" href=\"/css/style.css?v=9\">\n  <link rel=\"stylesheet\" href=\"/css/reader.css?v=9\">\n</head>\n<body>\n  <a class=\"skip-link\" href=\"#container\">Ir para o conteúdo</a>\n  <div id=\"wrapper\">\n    ")
+    ; __append("\">\n  <meta property=\"og:type\" content=\"website\">\n  <link rel=\"icon\" href=\"/img/favicon.svg\" type=\"image/svg+xml\">\n  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n  <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n  <link href=\"https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap\" rel=\"stylesheet\">\n  <link rel=\"stylesheet\" href=\"/css/style.css?v=10\">\n  <link rel=\"stylesheet\" href=\"/css/reader.css?v=10\">\n</head>\n<body>\n  <a class=\"skip-link\" href=\"#container\">Ir para o conteúdo</a>\n  <div id=\"wrapper\">\n    ")
     ; __append( include('header') )
     ; __append("\n    <main id=\"container\" tabindex=\"-1\">")
     ; __append( body )
     ; __append("</main>\n    ")
     ; __append( include('footer') )
-    ; __append("\n  </div>\n  <div class=\"toast\" data-toast role=\"status\" aria-live=\"polite\" hidden></div>\n  <script src=\"/js/app.js?v=9\" defer></script>\n</body>\n</html>\n")
+    ; __append("\n  </div>\n  <div class=\"toast\" data-toast role=\"status\" aria-live=\"polite\" hidden></div>\n  <script src=\"/js/app.js?v=10\" defer></script>\n</body>\n</html>\n")
   return __output;
 
 },
@@ -1951,12 +1961,11 @@ tab = __locals.tab,
   n = __locals.n,
   slug = __locals.slug,
   cover_url = __locals.cover_url,
+  helpers = __locals.helpers,
+  altCover = __locals.altCover,
   title = __locals.title,
-  slice = __locals.slice,
-  toUpperCase = __locals.toUpperCase,
   author_name = __locals.author_name,
   status = __locals.status,
-  helpers = __locals.helpers,
   fmt = __locals.fmt,
   chapterCount = __locals.chapterCount,
   timeAgo = __locals.timeAgo,
@@ -1986,17 +1995,13 @@ tab = __locals.tab,
     ;  bookmarks.forEach(n => { 
     ; __append("\n          <div class=\"library-item\">\n            <a href=\"/book/")
     ; __append(escapeFn( n.slug ))
-    ; __append("\" class=\"library-cover\">\n              ")
-    ;  if (n.cover_url) { 
-    ; __append("<img src=\"")
-    ; __append(escapeFn( n.cover_url ))
-    ; __append("\" alt=\"\">")
-    ;  } else { 
-    ; __append("<span class=\"cover-fallback\">")
-    ; __append(escapeFn( n.title.slice(0,2).toUpperCase() ))
-    ; __append("</span>")
-    ;  } 
-    ; __append("\n            </a>\n            <div class=\"library-info\">\n              <a class=\"library-title\" href=\"/book/")
+    ; __append("\" class=\"library-cover\">\n              <img src=\"")
+    ; __append(escapeFn( n.cover_url || helpers.altCover(n.slug) ))
+    ; __append("\" alt=\"Capa de ")
+    ; __append(escapeFn( n.title ))
+    ; __append("\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(n.slug) ))
+    ; __append("\">\n            </a>\n            <div class=\"library-info\">\n              <a class=\"library-title\" href=\"/book/")
     ; __append(escapeFn( n.slug ))
     ; __append("\">")
     ; __append(escapeFn( n.title ))
@@ -2036,17 +2041,13 @@ tab = __locals.tab,
     ;  history.forEach(h => { 
     ; __append("\n          <div class=\"library-item\">\n            <a href=\"/book/")
     ; __append(escapeFn( h.slug ))
-    ; __append("\" class=\"library-cover\">\n              ")
-    ;  if (h.cover_url) { 
-    ; __append("<img src=\"")
-    ; __append(escapeFn( h.cover_url ))
-    ; __append("\" alt=\"\">")
-    ;  } else { 
-    ; __append("<span class=\"cover-fallback\">")
-    ; __append(escapeFn( h.title.slice(0,2).toUpperCase() ))
-    ; __append("</span>")
-    ;  } 
-    ; __append("\n            </a>\n            <div class=\"library-info\">\n              <a class=\"library-title\" href=\"/book/")
+    ; __append("\" class=\"library-cover\">\n              <img src=\"")
+    ; __append(escapeFn( h.cover_url || helpers.altCover(h.slug) ))
+    ; __append("\" alt=\"Capa de ")
+    ; __append(escapeFn( h.title ))
+    ; __append("\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(h.slug) ))
+    ; __append("\">\n            </a>\n            <div class=\"library-info\">\n              <a class=\"library-title\" href=\"/book/")
     ; __append(escapeFn( h.slug ))
     ; __append("\">")
     ; __append(escapeFn( h.title ))
@@ -2144,13 +2145,12 @@ showRank = __locals.showRank,
   slug = __locals.slug,
   title = __locals.title,
   cover_url = __locals.cover_url,
-  slice = __locals.slice,
-  toUpperCase = __locals.toUpperCase,
+  helpers = __locals.helpers,
+  altCover = __locals.altCover,
   padStart = __locals.padStart,
   author_name = __locals.author_name,
   type = __locals.type,
   chapterCount = __locals.chapterCount,
-  helpers = __locals.helpers,
   fmt = __locals.fmt,
   source = __locals.source,
   provider = __locals.provider,
@@ -2172,19 +2172,13 @@ showRank = __locals.showRank,
     ; __append(escapeFn( n.slug ))
     ; __append("\" title=\"")
     ; __append(escapeFn( n.title ))
-    ; __append("\">\n          <div class=\"novel-cover\">\n            ")
-    ;  if (n.cover_url) { 
-    ; __append("<img src=\"")
-    ; __append(escapeFn( n.cover_url ))
+    ; __append("\">\n          <div class=\"novel-cover\">\n            <img src=\"")
+    ; __append(escapeFn( n.cover_url || helpers.altCover(n.slug) ))
     ; __append("\" alt=\"Capa de ")
     ; __append(escapeFn( n.title ))
-    ; __append("\" loading=\"lazy\" data-cover-image>")
-    ;  } else { 
-    ; __append("<span class=\"cover-fallback\">")
-    ; __append(escapeFn( n.title.slice(0, 2).toUpperCase() ))
-    ; __append("</span>")
-    ;  } 
-    ; __append("\n            ")
+    ; __append("\" loading=\"lazy\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(n.slug) ))
+    ; __append("\">\n            ")
     ;  if (ranked && i < 10) { 
     ; __append("<span class=\"hot-num\">")
     ; __append(escapeFn( String(i + 1).padStart(2, '0') ))
@@ -2490,6 +2484,8 @@ rows = __locals.rows,
   n = __locals.n,
   slug = __locals.slug,
   cover_url = __locals.cover_url,
+  helpers = __locals.helpers,
+  altCover = __locals.altCover,
   title = __locals.title,
   is_adult = __locals.is_adult,
   author_name = __locals.author_name,
@@ -2508,7 +2504,15 @@ rows = __locals.rows,
     ;  if (n.cover_url) { 
     ; __append("<img src=\"")
     ; __append(escapeFn( n.cover_url ))
-    ; __append("\" alt=\"\" loading=\"lazy\">")
+    ; __append("\" alt=\"\" loading=\"lazy\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(n.slug) ))
+    ; __append("\">")
+    ;  } else { 
+    ; __append("<img src=\"")
+    ; __append(escapeFn( helpers.altCover(n.slug) ))
+    ; __append("\" alt=\"\" loading=\"lazy\" data-cover-image data-cover-fallback=\"")
+    ; __append(escapeFn( helpers.altCover(n.slug) ))
+    ; __append("\">")
     ;  } 
     ; __append("\n      <span class=\"sr-info\">\n        <strong>")
     ; __append(escapeFn( n.title ))

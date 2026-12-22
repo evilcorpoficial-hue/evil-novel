@@ -22,6 +22,7 @@ const crypto = require('node:crypto');
 const runtime = require('./lib/runtime');
 const { clientIp, requestProtocol } = require('./lib/client-ip');
 const uploads = require('./lib/uploads');
+const altCover = require('./lib/alt-cover');
 
 const config = require('./lib/config');
 const { discovery: logDiscovery, tailDiscovery } = require('./lib/logger');
@@ -108,6 +109,18 @@ if (!runtime.isWorker()) {
   });
 }
 
+/* Capas alternativas geradas localmente para obras sem capa da API. */
+app.get('/covers/alt/:file', (req, res) => {
+  const file = String(req.params.file || '');
+  if (!/^[A-Za-z0-9_-]+\.svg$/.test(file)) return res.status(404).end();
+  const slug = file.slice(0, -4);
+  const row = db.prepare('SELECT slug, title, author_name, type, is_adult FROM novels WHERE slug = ?').get(slug);
+  if (!row) return res.status(404).end();
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=604800');
+  res.send(altCover.renderAltCover(row));
+});
+
 /* Presença de leitores (em memória, TTL 90s) — ~ active-presence */
 const presence = new Map(); // novelId -> Map(clientKey, ts)
 function presenceCount(novelId) {
@@ -155,6 +168,7 @@ app.use((req, res, next) => {
       if (s < 2592000) return `${Math.floor(s / 86400)} d`;
       return new Date(d).toLocaleDateString('pt-BR');
     },
+    altCover: slug => `/covers/alt/${encodeURIComponent(String(slug || 'obra'))}.svg`,
   };
   next();
 });
@@ -220,7 +234,46 @@ const authRateLimit = rateLimit({ max: 20 });
 
 /* ----------------------------- home ----------------------------- */
 
+/* Prioridade editorial da home: obras asiáticas primeiro, depois novels e fanfics. */
+const HOME_ASIAN_TYPES = ['Manhwa', 'Manhua', 'Manga', 'Light Novel', 'Web Novel'];
+const HOME_TYPE_ORDER = `CASE n.type
+  WHEN 'Manhwa' THEN 1
+  WHEN 'Manhua' THEN 2
+  WHEN 'Manga' THEN 3
+  WHEN 'Light Novel' THEN 4
+  WHEN 'Web Novel' THEN 5
+  WHEN 'Novel' THEN 6
+  WHEN 'Fanfic' THEN 7
+  WHEN 'Comic' THEN 8
+  ELSE 9 END`;
+const HOME_COVER_FIRST = "CASE WHEN n.cover_url IS NOT NULL AND n.cover_url != '' THEN 0 ELSE 1 END";
+
 app.get('/', wrap((req, res) => {
+  const asianWorks = cardRows(db.prepare(`
+    SELECT ${NOVEL_CARD_FIELDS} FROM novels n
+    WHERE n.published = 1 AND n.type IN ('Manhwa', 'Manhua', 'Manga', 'Light Novel', 'Web Novel')
+    ORDER BY ${HOME_COVER_FIRST}, ${HOME_TYPE_ORDER}, n.source_downloads DESC, n.views DESC, n.id ASC
+    LIMIT 18`).all());
+
+  const novelsHome = cardRows(db.prepare(`
+    SELECT ${NOVEL_CARD_FIELDS} FROM novels n
+    WHERE n.published = 1 AND n.type IN ('Novel', 'Original')
+    ORDER BY ${HOME_COVER_FIRST}, n.source_downloads DESC, n.views DESC, n.id ASC
+    LIMIT 12`).all());
+
+  const fanficsHome = cardRows(db.prepare(`
+    SELECT ${NOVEL_CARD_FIELDS} FROM novels n
+    WHERE n.published = 1 AND n.type = 'Fanfic'
+    ORDER BY ${HOME_COVER_FIRST}, ${HOME_TYPE_ORDER}, n.source_downloads DESC, n.views DESC, n.id ASC
+    LIMIT 12`).all());
+
+  const heroPool = cardRows(db.prepare(`
+    SELECT ${NOVEL_CARD_FIELDS} FROM novels n
+    WHERE n.published = 1
+    ORDER BY n.is_adult ASC, ${HOME_COVER_FIRST}, ${HOME_TYPE_ORDER}, n.source_downloads DESC, n.views DESC, n.id ASC
+    LIMIT 1`).all());
+  const hero = heroPool[0] || null;
+
   const hot = cardRows(db.prepare(`
     SELECT ${NOVEL_CARD_FIELDS} FROM novels n
     WHERE n.published = 1 ORDER BY n.source_downloads DESC, n.views DESC, n.id ASC LIMIT 10`).all());
@@ -275,7 +328,7 @@ app.get('/', wrap((req, res) => {
     authors: db.prepare("SELECT COUNT(DISTINCT author_name) AS count FROM novels WHERE published = 1 AND author_name != ''").get().count,
     chapters: db.prepare("SELECT COUNT(*) AS count FROM chapters WHERE status = 'published'").get().count,
   };
-  res.render('home', { title: `${site.name} — histórias reais para ler sem pausa`, hot, latest, completed, continueReading, recentArrivals, forYou, myDownloads, catalogStats, catalogProvider: catalog.PROVIDER_NAME });
+  res.render('home', { title: `${site.name} — histórias reais para ler sem pausa`, hero, asianWorks, novelsHome, fanficsHome, hot, latest, completed, continueReading, recentArrivals, forYou, myDownloads, catalogStats, catalogProvider: catalog.PROVIDER_NAME });
 }));
 
 /* --------------------- AJAX: grades filtráveis --------------------- */

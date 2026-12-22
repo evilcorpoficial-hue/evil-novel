@@ -13,13 +13,35 @@
   };
 
   /* Fallback de capas e tabelas responsivas */
+  const coverFallbackFor = (img) => {
+    const label = (img.getAttribute('data-cover-title') || img.alt || 'Livro').replace(/^Capa de\s*/i, '');
+    const fallback = document.createElement('span');
+    fallback.className = 'cover-fallback';
+    fallback.textContent = label.slice(0, 2).toUpperCase() || 'EN';
+    img.replaceWith(fallback);
+  };
+  const handleCoverError = (img) => {
+    if (img.dataset.coverFailed === '1') return;
+    const fallbackSrc = img.getAttribute('data-cover-fallback');
+    if (fallbackSrc && img.getAttribute('data-cover-fallback-tried') !== '1') {
+      const absolute = new URL(fallbackSrc, location.href).href;
+      if (img.src !== absolute) {
+        img.setAttribute('data-cover-fallback-tried', '1');
+        img.src = fallbackSrc;
+        return;
+      }
+    }
+    img.dataset.coverFailed = '1';
+    coverFallbackFor(img);
+  };
+  document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    if (!img.matches('img[data-cover-image], .continue-card img, .library-cover img')) return;
+    handleCoverError(img);
+  }, true);
   $$('img[data-cover-image], .continue-card img, .library-cover img').forEach(img => {
-    img.addEventListener('error', () => {
-      const fallback = document.createElement('span');
-      fallback.className = 'cover-fallback';
-      fallback.textContent = (img.alt || 'Livro').replace(/^Capa de\s*/i, '').slice(0, 2).toUpperCase();
-      img.replaceWith(fallback);
-    }, { once: true });
+    if (img.complete && img.naturalWidth === 0) handleCoverError(img);
   });
   $$('table.data-table').forEach(table => {
     const wrapper = document.createElement('div');

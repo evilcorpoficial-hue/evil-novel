@@ -155,6 +155,9 @@ button.badge { cursor: pointer; }
 .section-head h2 { margin: 0; }
 .section-head h2 a { color: var(--text); }
 .see-all { margin-left: auto; font-size: 0.85rem; }
+.type-pills { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.type-pills a { padding: 5px 10px; border: 1px solid rgba(214,168,95,.2); border-radius: 100px; color: #bdb0a5; background: rgba(255,255,255,.025); font-size: 0.72rem; }
+.type-pills a:hover { color: var(--accent); border-color: rgba(214,168,95,.5); text-decoration: none; }
 .home-section { margin-bottom: 28px; }
 .genre-select {
   margin-left: auto; background: var(--bg-card); color: var(--text);

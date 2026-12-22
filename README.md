@@ -175,6 +175,8 @@ lib/seed-catalog.js         seed idempotente das 51 obras no Worker
 scripts/build-worker-views.js  gera views EJS pré-compiladas do Worker
 worker/index.mjs           Worker ESM + Durable Object SQLite (Express via cloudflare:node)
 worker/views.generated.cjs views EJS compiladas para o Worker
+lib/client-ip.js           IP/protocolo do cliente no Node e no Worker
+lib/alt-cover.js           capas alternativas SVG para obras sem capa da API
 lib/do-sqlite.js           adapter síncrono sobre a SQL API do Durable Object
 lib/runtime.js             contexto Node local x Worker
 lib/worker-views.js        renderer das views pré-compiladas

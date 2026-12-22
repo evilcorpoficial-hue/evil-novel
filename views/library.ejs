@@ -15,7 +15,7 @@
         <% bookmarks.forEach(n => { %>
           <div class="library-item">
             <a href="/book/<%= n.slug %>" class="library-cover">
-              <% if (n.cover_url) { %><img src="<%= n.cover_url %>" alt=""><% } else { %><span class="cover-fallback"><%= n.title.slice(0,2).toUpperCase() %></span><% } %>
+              <img src="<%= n.cover_url || helpers.altCover(n.slug) %>" alt="Capa de <%= n.title %>" data-cover-image data-cover-fallback="<%= helpers.altCover(n.slug) %>">
             </a>
             <div class="library-info">
               <a class="library-title" href="/book/<%= n.slug %>"><%= n.title %></a>
@@ -37,7 +37,7 @@
         <% history.forEach(h => { %>
           <div class="library-item">
             <a href="/book/<%= h.slug %>" class="library-cover">
-              <% if (h.cover_url) { %><img src="<%= h.cover_url %>" alt=""><% } else { %><span class="cover-fallback"><%= h.title.slice(0,2).toUpperCase() %></span><% } %>
+              <img src="<%= h.cover_url || helpers.altCover(h.slug) %>" alt="Capa de <%= h.title %>" data-cover-image data-cover-fallback="<%= helpers.altCover(h.slug) %>">
             </a>
             <div class="library-info">
               <a class="library-title" href="/book/<%= h.slug %>"><%= h.title %></a>

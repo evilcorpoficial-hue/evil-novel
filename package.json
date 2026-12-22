@@ -15,7 +15,7 @@
     "deploy:worker": "npm run build:worker && wrangler deploy",
     "test": "node --test tests/*.test.js",
     "test:live": "node --test tests/catalog-live.test.js",
-    "check": "node --check server.js && node --check public/js/app.js && node --check static-src/site.js && node --check scripts/build-static.js && node --check scripts/split-text.js && node --check scripts/preview-static.js && node --check scripts/build-worker-views.js && node scripts/build-worker-views.js --check && node --check lib/client-ip.js && node --check lib/do-sqlite.js && node --check lib/runtime.js && node --check lib/uploads.js && node --check lib/worker-views.js && node --check lib/seed-catalog.js && node --check worker/views.generated.cjs && node --check worker/index.mjs"
+    "check": "node --check server.js && node --check public/js/app.js && node --check static-src/site.js && node --check scripts/build-static.js && node --check scripts/split-text.js && node --check scripts/preview-static.js && node --check scripts/build-worker-views.js && node scripts/build-worker-views.js --check && node --check lib/alt-cover.js && node --check lib/client-ip.js && node --check lib/do-sqlite.js && node --check lib/runtime.js && node --check lib/uploads.js && node --check lib/worker-views.js && node --check lib/seed-catalog.js && node --check worker/views.generated.cjs && node --check worker/index.mjs"
   },
   "keywords": [],
   "author": "",

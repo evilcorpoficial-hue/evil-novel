@@ -1,4 +1,4 @@
-<% const featured = hot && hot.length ? hot[0] : null; %>
+<% const featured = (typeof hero !== 'undefined' && hero) ? hero : (hot && hot.length ? hot[0] : null); %>
 <section class="hero">
   <div class="container hero-grid">
     <div class="hero-copy">
@@ -20,7 +20,7 @@
         <a class="featured-book" href="/book/<%= featured.slug %>">
           <span class="featured-kicker">DESTAQUE DO ACERVO</span>
           <div class="featured-cover">
-            <% if (featured.cover_url) { %><img src="<%= featured.cover_url %>" alt="Capa de <%= featured.title %>" data-cover-image><% } else { %><span class="cover-fallback"><%= featured.title.slice(0, 2).toUpperCase() %></span><% } %>
+            <img src="<%= featured.cover_url || helpers.altCover(featured.slug) %>" alt="Capa de <%= featured.title %>" data-cover-image data-cover-fallback="<%= helpers.altCover(featured.slug) %>">
             <span class="verified-seal">✓ Origem verificada</span>
           </div>
           <div class="featured-info">
@@ -50,7 +50,7 @@
   <section class="container home-section">
     <div class="section-head"><div><span class="section-kicker">SUA ESTANTE</span><h2><a href="/downloads">Leituras hospedadas</a></h2></div><a class="see-all" href="/downloads">Gerenciar →</a></div>
     <div class="continue-strip">
-      <% myDownloads.forEach(r => { %><a class="continue-card" href="/book/<%= r.slug %>"><% if (r.cover_url) { %><img src="<%= r.cover_url %>" alt="" loading="lazy"><% } %><span class="continue-info"><strong><%= r.title %></strong><small><%= r.files %> capítulos disponíveis · cópia privada</small></span><span class="continue-arrow">→</span></a><% }) %>
+      <% myDownloads.forEach(r => { %><a class="continue-card" href="/book/<%= r.slug %>"><img src="<%= r.cover_url || helpers.altCover(r.slug) %>" alt="Capa de <%= r.title %>" loading="lazy" data-cover-image data-cover-fallback="<%= helpers.altCover(r.slug) %>"><span class="continue-info"><strong><%= r.title %></strong><small><%= r.files %> capítulos disponíveis · cópia privada</small></span><span class="continue-arrow">→</span></a><% }) %>
     </div>
   </section>
 <% } %>
@@ -59,7 +59,7 @@
   <section class="container home-section continue-reading">
     <div class="section-head"><div><span class="section-kicker">DE ONDE VOCÊ PAROU</span><h2>Continue lendo</h2></div></div>
     <div class="continue-strip">
-      <% continueReading.forEach(r => { %><a class="continue-card" href="/book/<%= r.slug %>/chapter-<%= r.chapter_number %>"><% if (r.cover_url) { %><img src="<%= r.cover_url %>" alt="" loading="lazy"><% } %><span class="continue-info"><strong><%= r.title %></strong><small>Cap. <%= r.chapter_number %>: <%= r.chapter_title %></small></span><span class="continue-arrow">→</span></a><% }) %>
+      <% continueReading.forEach(r => { %><a class="continue-card" href="/book/<%= r.slug %>/chapter-<%= r.chapter_number %>"><img src="<%= r.cover_url || helpers.altCover(r.slug) %>" alt="Capa de <%= r.title %>" loading="lazy" data-cover-image data-cover-fallback="<%= helpers.altCover(r.slug) %>"><span class="continue-info"><strong><%= r.title %></strong><small>Cap. <%= r.chapter_number %>: <%= r.chapter_title %></small></span><span class="continue-arrow">→</span></a><% }) %>
     </div>
   </section>
 <% } %>
@@ -70,6 +70,42 @@
     <p class="result-count">Sugestões baseadas nas suas leituras, favoritos e preferências.</p>
     <div id="foryou-cards"><%- include('partials/card-grid', { novels: forYou, showRank: false }) %></div>
   </section>
+<% } %>
+
+<% if (asianWorks && asianWorks.length) { %>
+<section class="container home-section" id="asian-section">
+  <div class="section-head">
+    <div><span class="section-kicker">PRIORIDADE DA HOME · MANHWA · MANGÁ · MANHUA · LIGHT NOVEL · WEB NOVEL</span><h2>Obras asiáticas</h2></div>
+    <div class="type-pills">
+      <a href="/sort/popular?type=Manhwa">Manhwa</a>
+      <a href="/sort/popular?type=Manga">Mangá</a>
+      <a href="/sort/popular?type=Manhua">Manhua</a>
+      <a href="/sort/popular?type=Light%20Novel">Light Novel</a>
+      <a href="/sort/popular?type=Web%20Novel">Web Novel</a>
+    </div>
+  </div>
+  <div id="asian-cards"><%- include('partials/card-grid', { novels: asianWorks, showRank: false }) %></div>
+</section>
+<% } %>
+
+<% if (novelsHome && novelsHome.length) { %>
+<section class="container home-section" id="novels-section">
+  <div class="section-head">
+    <div><span class="section-kicker">NOVELS · CLÁSSICOS · ORIGINAIS</span><h2><a href="/sort/popular?type=Novel">Novels</a></h2></div>
+    <a class="see-all" href="/sort/popular?type=Novel">Ver novels →</a>
+  </div>
+  <div id="novels-cards"><%- include('partials/card-grid', { novels: novelsHome, showRank: false }) %></div>
+</section>
+<% } %>
+
+<% if (fanficsHome && fanficsHome.length) { %>
+<section class="container home-section" id="fanfics-section">
+  <div class="section-head">
+    <div><span class="section-kicker">FANFICS · HISTÓRIAS DE FÃS</span><h2><a href="/sort/popular?type=Fanfic">Fanfics</a></h2></div>
+    <a class="see-all" href="/sort/popular?type=Fanfic">Ver fanfics →</a>
+  </div>
+  <div id="fanfics-cards"><%- include('partials/card-grid', { novels: fanficsHome, showRank: false }) %></div>
+</section>
 <% } %>
 
 <section class="container home-section" id="hot-section">
