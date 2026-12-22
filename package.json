@@ -10,9 +10,12 @@
     "sync": "node sync.js",
     "build:static": "node scripts/build-static.js",
     "preview:static": "node scripts/preview-static.js",
+    "build:worker": "node scripts/build-worker-views.js",
+    "dev:worker": "npm run build:worker && wrangler dev",
+    "deploy:worker": "npm run build:worker && wrangler deploy",
     "test": "node --test tests/*.test.js",
     "test:live": "node --test tests/catalog-live.test.js",
-    "check": "node --check server.js && node --check public/js/app.js && node --check static-src/site.js && node --check scripts/build-static.js && node --check scripts/split-text.js && node --check scripts/preview-static.js"
+    "check": "node --check server.js && node --check public/js/app.js && node --check static-src/site.js && node --check scripts/build-static.js && node --check scripts/split-text.js && node --check scripts/preview-static.js && node --check scripts/build-worker-views.js && node scripts/build-worker-views.js --check && node --check lib/client-ip.js && node --check lib/do-sqlite.js && node --check lib/runtime.js && node --check lib/uploads.js && node --check lib/worker-views.js && node --check lib/seed-catalog.js && node --check worker/views.generated.cjs && node --check worker/index.mjs"
   },
   "keywords": [],
   "author": "",
@@ -24,5 +27,8 @@
   "dependencies": {
     "ejs": "^3.1.10",
     "express": "^4.22.3"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

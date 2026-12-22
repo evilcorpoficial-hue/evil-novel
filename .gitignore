@@ -5,6 +5,11 @@ public/uploads/
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
+.secrets.local/
+.cloudflare.local.env
+.wrangler/
 .DS_Store
 dist/
 .cache/

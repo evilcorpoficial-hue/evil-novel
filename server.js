@@ -18,6 +18,10 @@
 const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
+const runtime = require('./lib/runtime');
+const { clientIp, requestProtocol } = require('./lib/client-ip');
+const uploads = require('./lib/uploads');
 
 const config = require('./lib/config');
 const { discovery: logDiscovery, tailDiscovery } = require('./lib/logger');
@@ -45,6 +49,20 @@ const app = express();
 const PORT = process.env.PORT || config.port || 3000;
 const site = config.site;
 
+/* No Worker as views vêm pré-compiladas (sem fs/eval/new Function). */
+if (runtime.isWorker()) {
+  const workerViews = require('./lib/worker-views');
+  app.render = function renderCompiled(name, options, callback) {
+    if (typeof options === 'function') { callback = options; options = {}; }
+    const opts = { ...this.locals, ...((options && options._locals) || {}), ...(options || {}) };
+    let html;
+    try { html = workerViews.renderTemplate(name, opts); }
+    catch (error) { if (callback) return callback(error); throw error; }
+    if (callback) return callback(null, html);
+    return html;
+  };
+}
+
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use((req, res, next) => {
@@ -67,26 +85,48 @@ app.use((req, res, next) => {
 });
 
 app.set('view engine', 'ejs');
-app.set('views', path.join(__dirname, 'views'));
+app.set('views', runtime.isWorker() ? '' : path.join(__dirname, 'views'));
 app.use(express.urlencoded({ extended: true, limit: '12mb' }));
 app.use(express.json({ limit: '12mb' }));
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+if (!runtime.isWorker()) app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
 app.use(sessionMiddleware);
 
 /* Uploads (capas enviadas como dataURL pelo cliente) */
-const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
-if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '1d' }));
+const UPLOAD_DIR = runtime.isWorker() ? '' : path.join(__dirname, 'public', 'uploads');
+if (!runtime.isWorker()) {
+  if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '1d' }));
+} else {
+  app.get('/uploads/:file', (req, res, next) => {
+    const file = String(req.params.file || '');
+    if (!/^cover-\d+-\d+\.(?:png|jpe?g|webp|gif)$/.test(file)) return next();
+    const item = uploads.readUpload(file);
+    if (!item) return res.status(404).end();
+    res.setHeader('Content-Type', item.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(item.buffer);
+  });
+}
 
 /* Presença de leitores (em memória, TTL 90s) — ~ active-presence */
-const presence = new Map(); // novelId -> Set(clientKey)
-setInterval(() => {
+const presence = new Map(); // novelId -> Map(clientKey, ts)
+function presenceCount(novelId) {
+  const set = presence.get(novelId);
+  if (!set) return 0;
   const cutoff = Date.now() - 90_000;
-  for (const [k, set] of presence) {
-    for (const [key, ts] of set) if (ts < cutoff) set.delete(key);
-    if (!set.size) presence.delete(k);
-  }
-}, 30_000).unref();
+  for (const [key, ts] of set) if (ts < cutoff) set.delete(key);
+  if (!set.size) { presence.delete(novelId); return 0; }
+  return set.size;
+}
+if (!runtime.isWorker()) {
+  setInterval(() => {
+    const cutoff = Date.now() - 90_000;
+    for (const [k, set] of presence) {
+      for (const [key, ts] of set) if (ts < cutoff) set.delete(key);
+      if (!set.size) presence.delete(k);
+    }
+  }, 30_000).unref();
+}
 
 /* --------------------------- locals globais --------------------------- */
 
@@ -157,15 +197,17 @@ function parseTypeList(raw) {
 
 function rateLimit({ windowMs = 5 * 60 * 1000, max = 60 } = {}) {
   const hits = new Map();
-  setInterval(() => {
-    const cutoff = Date.now() - windowMs;
-    for (const [key, values] of hits) {
-      const active = values.filter(time => time > cutoff);
-      if (active.length) hits.set(key, active); else hits.delete(key);
-    }
-  }, windowMs).unref();
+  if (!runtime.isWorker()) {
+    setInterval(() => {
+      const cutoff = Date.now() - windowMs;
+      for (const [key, values] of hits) {
+        const active = values.filter(time => time > cutoff);
+        if (active.length) hits.set(key, active); else hits.delete(key);
+      }
+    }, windowMs).unref();
+  }
   return (req, res, next) => {
-    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = clientIp(req) || 'unknown';
     const values = (hits.get(key) || []).filter(time => time > Date.now() - windowMs);
     if (values.length >= max) return res.status(429).json({ error: 'Muitas consultas. Aguarde alguns minutos e tente novamente.' });
     values.push(Date.now());
@@ -426,8 +468,8 @@ app.get('/book/:slug', wrap(async (req, res) => {
     myDownload = db.prepare('SELECT * FROM downloads WHERE user_id = ? AND novel_id = ?').get(req.user.id, novel.id) || null;
   }
 
-  const readersNow = (presence.get(novel.id) || new Set()).size;
-  const shareAbsoluteUrl = `${site.publicUrl || `${req.protocol}://${req.get('host')}`}/book/${novel.slug}`;
+  const readersNow = presenceCount(novel.id);
+  const shareAbsoluteUrl = `${site.publicUrl || `${requestProtocol(req)}://${req.get('host')}`}/book/${novel.slug}`;
 
   res.render('book', {
     title: `${novel.title} — ${site.name}`,
@@ -493,7 +535,7 @@ app.get('/book/:slug/chapter-:num', wrap(async (req, res) => {
     SELECT number, title FROM chapters WHERE novel_id = ? AND status = 'published'
     ORDER BY number DESC`).all(novel.id);
 
-  const readersNow = (presence.get(novel.id) || new Set()).size;
+  const readersNow = presenceCount(novel.id);
 
   res.render('chapter', {
     title: `${novel.title} — Capítulo ${chapter.number}: ${chapter.title} — ${site.name}`,
@@ -729,10 +771,10 @@ app.post('/ajax/report', requireAuth, wrap((req, res) => {
 app.post('/ajax/presence', wrap((req, res) => {
   const novelId = Number(req.body.novelId);
   if (!novelId) return res.json({ readers: 0 });
-  const key = req.user ? `u${req.user.id}` : `a${req.ip}`;
+  const key = req.user ? `u${req.user.id}` : `a${clientIp(req)}`;
   if (!presence.has(novelId)) presence.set(novelId, new Map());
   presence.get(novelId).set(key, Date.now());
-  res.json({ readers: presence.get(novelId).size });
+  res.json({ readers: presenceCount(novelId) });
 }));
 
 /* Progresso manual de leitura (fallback) — ~ getHistorys */
@@ -877,7 +919,7 @@ const saveCover = (req, novelId) => {
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 3 * 1024 * 1024) throw new Error('Capa muito grande (máx. 3 MB).');
   const file = `cover-${novelId}-${Date.now()}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, file), buf);
+  uploads.writeCover(file, buf);
   return `/uploads/${file}`;
 };
 
@@ -1259,6 +1301,20 @@ app.post('/admin/genres/:id/delete', requireRole('admin'), wrap((req, res) => {
   res.redirect('/admin');
 }));
 
+/* Sincronização disparada pelo cron do Worker (autenticada por segredo interno). */
+if (runtime.isWorker()) {
+  app.post('/__internal/sync', wrap(async (req, res) => {
+    const expected = String(process.env.SESSION_SECRET || '');
+    const provided = String(req.get('x-evil-sync-secret') || '');
+    const a = Buffer.from(provided), b = Buffer.from(expected);
+    if (!expected || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+    const result = await discovery.syncAll();
+    res.json(result);
+  }));
+}
+
 /* ============================ 404/erros ============================ */
 
 app.use((req, res) => {
@@ -1277,7 +1333,7 @@ app.use((err, req, res, next) => {
  * capítulos das obras baixadas. Falhas ficam em data/logs/discovery.log. */
 const TWELVE_HOURS = 12 * 60 * 60 * 1000;
 
-if (require.main === module) {
+if (require.main === module && !runtime.isWorker()) {
   setTimeout(() => { discovery.syncAll().catch(e => console.error('[sync] erro:', e.message)); }, 2_000).unref();
   setInterval(() => { discovery.syncAll().catch(e => console.error('[sync] erro:', e.message)); }, TWELVE_HOURS).unref();
   app.listen(PORT, '0.0.0.0', () => {

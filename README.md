@@ -65,6 +65,32 @@ No PowerShell, o teste externo completo é:
 $env:LIVE_API_TESTS='1'; npm run test:live
 ```
 
+## App completo no Cloudflare Workers
+
+O app Express completo (contas, comentários, biblioteca, admin, API, uploads e sincronização) está publicado em **https://evil-novel.evilcorpoficial.workers.dev**. A versão estática do GitHub Pages continua separada e inalterada.
+
+- Arquitetura: um Worker ESM (`worker/index.mjs`) + um Durable Object SQLite (`AppDO`, id `global`) que executa o app Express via `cloudflare:node`. As views EJS são pré-compiladas por `scripts/build-worker-views.js` em `worker/views.generated.cjs` (sem `fs`/`eval` no Worker) e os arquivos de `public/` são servidos pelo Workers Assets com `public/_headers`.
+- Persistência no Durable Object: catálogo, contas, comentários, biblioteca, histórico, avaliações, uploads de capas (`uploads`), downloads (`download_files`), logs (`discovery_logs`) e sinais de acesso ficam no SQLite do DO. O seed inicial usa as 51 obras verificáveis de `static-data/books.js`, sem copiar capas protegidas.
+- Sincronização: o cron do Worker (`0 */12 * * *`) chama `POST /__internal/sync` autenticado com `SESSION_SECRET`; o admin também pode disparar em `/admin/sync-now`. A rota interna responde `404` sem o segredo correto.
+- O app Node local (`npm start`) e o banco `data/layista.db` continuam funcionando sem mudança de schema.
+
+Desenvolvimento local do Worker (usa `.dev.vars`, ignorado pelo Git, com `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` etc.; o SQLite local fica em `.wrangler/state`):
+
+```bash
+npm run dev:worker   # http://127.0.0.1:8787
+```
+
+Publicação (segredos nunca vão para o Git; use `wrangler secret bulk` com um JSON local ignorado, como `.secrets.local/production-secrets.json`, ou `wrangler secret put`):
+
+```bash
+npx wrangler login
+npm run build:worker
+npx wrangler deploy
+npx wrangler secret bulk .secrets.local/production-secrets.json
+```
+
+O Worker exige `SESSION_SECRET` para iniciar; `ADMIN_EMAIL` e `ADMIN_PASSWORD` criam a conta admin de forma idempotente; `API_KEY`, `API_BASE_URL`, `API_MODEL`, `API_PROVIDER_NAME`, `API_PROVIDER_URL`, `API_AUTH_STYLE`, `AI_TIMEOUT_MS`, `AI_MAX_TOKENS` e `API_TIMEOUT_MS` habilitam as integrações opcionais. Variáveis públicas ficam em `wrangler.jsonc` (`SITE_NAME`, `PUBLIC_SITE_URL`, `CATALOG_PROVIDER`, `CATALOG_API_URL`, `SEED_DEMO_USERS`, `NODE_ENV`). Antes de publicar, rode `npm run check`, `npm test` e `npx wrangler deploy --dry-run`.
+
 ## Site estático no GitHub Pages
 
 A versão pública gratuita roda em **https://evilcorpoficial-hue.github.io/evil-novel/** pelo GitHub Pages, sem servidor nem banco de dados. Um workflow do GitHub Actions (`.github/workflows/pages.yml`) baixa os textos e capas do Project Gutenberg no build, gera o site em `dist/` e publica automaticamente a cada push em `main`.
@@ -73,7 +99,7 @@ A versão pública gratuita roda em **https://evilcorpoficial-hue.github.io/evil
 - Catálogo com filtros combinados por tipo, gênero, público (“Somente +18”/“Sem +18”) e ordenação por acessos recorrentes; busca com filtros de tipo e público.
 - Capas dos clássicos são baixadas do Project Gutenberg no build. Obras externas exibem a capa oficial por hotlink das CDNs de origem (`s4.anilist.co`, `img.wattpad.com`, `uploads.mangadex.org`), com fallback tipográfico (tipo, iniciais e selo 18+ quando aplicável) caso a imagem não carregue — nenhum arquivo de capa externa é copiado para o repositório ou para `dist/`. Observação: o CDN do MangaDex aplica verificação anti-bot a imagens requisitadas por navegadores de outros sites, então as 5 fichas do MangaDex normalmente exibem o fallback tipográfico; a URL oficial da capa segue salva no catálogo e o link para a página oficial permanece disponível.
 - Busca, favoritos (“Minha estante”), progresso de leitura dos clássicos, preferências do leitor e sinais anônimos de acessos recorrentes (obras, tipos, gêneros, buscas) ficam salvos somente no `localStorage` do próprio navegador.
-- Sem cadastro, comentários ou uploads nessa versão; o app Express completo continua no repositório e pode ser publicado no Render.
+- Sem cadastro, comentários ou uploads nessa versão; o app Express completo está disponível no Cloudflare Workers (seção acima) e também pode ser publicado no Render.
 
 ```bash
 npm run build:static     # gera dist/ com o catálogo, textos e capas dos clássicos
@@ -109,7 +135,7 @@ Copie `.env.example` para `.env` somente se quiser alterar o padrão ou usar int
 | `SITE_NAME` | Nome do site |
 | `BASE_PATH` / `SITE_URL` | Usados apenas no build estático (`npm run build:static`) |
 
-`API_KEY`, `API_BASE_URL` e `API_PROVIDER_URL` são necessárias **somente** para os provedores legados/opcionais. O modo `ai` não é recomendado como catálogo, pois um modelo sem consulta bibliográfica não prova a existência de uma obra.
+`API_KEY`, `API_BASE_URL` e `API_PROVIDER_URL` são necessárias **somente** para os provedores legados/opcionais. O modo `ai` não é recomendado como catálogo, pois um modelo sem consulta bibliográfica não prova a existência de uma obra. No Worker, segredos são configurados com `wrangler secret` (nunca em `wrangler.jsonc` nem no repositório); o `.env` local continua sendo usado apenas pelo app Node.
 
 ### Contas demo locais
 
@@ -145,6 +171,16 @@ lib/auth.js                scrypt + sessões HMAC
 views/                     páginas EJS
 public/                    CSS e JavaScript do cliente
 static-data/books.js       acervo curado da versão estática (51 obras)
+lib/seed-catalog.js         seed idempotente das 51 obras no Worker
+scripts/build-worker-views.js  gera views EJS pré-compiladas do Worker
+worker/index.mjs           Worker ESM + Durable Object SQLite (Express via cloudflare:node)
+worker/views.generated.cjs views EJS compiladas para o Worker
+lib/do-sqlite.js           adapter síncrono sobre a SQL API do Durable Object
+lib/runtime.js             contexto Node local x Worker
+lib/worker-views.js        renderer das views pré-compiladas
+lib/uploads.js             uploads no filesystem local ou SQLite do DO
+wrangler.jsonc             configuração do Worker, assets, DO e cron
+public/_headers            headers de segurança dos assets estáticos
 scripts/build-static.js    gera o site estático em dist/
 scripts/split-text.js      divisão dos textos do Gutenberg em capítulos
 static-src/                JS e CSS complementares da versão estática

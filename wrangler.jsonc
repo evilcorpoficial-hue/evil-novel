@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "evil-novel",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "none"
+  },
+  "alias": {
+    "iconv-lite": "./worker/shims/iconv-lite.cjs"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "APP", "class_name": "AppDO" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AppDO"] }
+  ],
+  "triggers": {
+    "crons": ["0 */12 * * *"]
+  },
+  "vars": {
+    "SITE_NAME": "Evil Novel",
+    "PUBLIC_SITE_URL": "https://evil-novel.evilcorpoficial.workers.dev",
+    "CATALOG_PROVIDER": "gutendex",
+    "CATALOG_API_URL": "https://gutendex.com/books",
+    "SEED_DEMO_USERS": "false",
+    "NODE_ENV": "production"
+  },
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  }
+}

@@ -527,7 +527,6 @@ module.exports = [
     provider: 'Wattpad',
     sourceId: 'wattpad:144444527',
     sourceUrl: 'https://www.wattpad.com/story/144444527-come-back-to-me-mafia-romance-18%2B-only',
-    coverUrl: 'https://img.wattpad.com/cover/197604786-512-k306778.jpg',
     coverUrl: 'https://img.wattpad.com/cover/144444527-512-k481634.jpg',
     genres: ['Romance', 'Drama', 'Suspense', 'Adulto (+18)', 'Web Novel'],
     description: 'Livro dois da série "I Am Not A Prostitute". A autora avisa: obra destinada apenas a maiores de 18 anos, com conteúdo sexual forte, linguagem adulta e situações impróprias para menores.',
