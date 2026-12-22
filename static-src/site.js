@@ -266,21 +266,40 @@
     return catalogPromise;
   };
 
-  const coverHtml = (book) => {
-    if (book.cover) {
-      return `<img src="${escapeHtml(BASE + book.cover)}" alt="Capa de ${escapeHtml(book.title)}" width="240" height="360" loading="lazy">`;
-    }
+  const externalFallbackHtml = (book, { hidden = false } = {}) => {
     const type = book.type || 'Novel';
-    if (book.externalOnly) {
-      return `<span class="cover-fallback cover-fallback--external cover-fallback--${escapeHtml(typeSlug(type))}" role="img" aria-label="Ficha de ${escapeHtml(book.title)} (${escapeHtml(typeLabel(type))})">
+    return `<span class="cover-fallback cover-fallback--external cover-fallback--${escapeHtml(typeSlug(type))}" role="img" aria-label="Ficha de ${escapeHtml(book.title)} (${escapeHtml(typeLabel(type))})" data-cover-fallback${hidden ? ' hidden' : ''}>
         <span class="cover-type">${escapeHtml(typeLabel(type))}</span>
         <span class="cover-initials">${escapeHtml(initials(book.title))}</span>
         ${book.isAdult ? '<span class="cover-adult">18+</span>' : ''}
         <span class="cover-note">metadados · link oficial</span>
       </span>`;
+  };
+
+  const coverHtml = (book) => {
+    if (book.cover) {
+      return `<img src="${escapeHtml(BASE + book.cover)}" alt="Capa de ${escapeHtml(book.title)}" width="240" height="360" loading="lazy">`;
     }
+    if (book.externalOnly && typeof book.coverUrl === 'string' && /^https:\/\//.test(book.coverUrl)) {
+      return `<img class="cover-external" src="${escapeHtml(book.coverUrl)}" alt="Capa de ${escapeHtml(book.title)}" width="240" height="360" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-cover-external>
+    ${externalFallbackHtml(book, { hidden: true })}`;
+    }
+    if (book.externalOnly) return externalFallbackHtml(book);
     return `<span class="cover-fallback">${escapeHtml(initials(book.title))}</span>`;
   };
+
+  /* Se a CDN oficial recusar a imagem, troca pelo fallback tipográfico. */
+  const showCoverFallback = (img) => {
+    if (!(img instanceof HTMLImageElement) || !img.matches('img[data-cover-external]')) return;
+    const fallback = img.nextElementSibling;
+    if (!fallback || !fallback.matches('[data-cover-fallback]')) return;
+    img.hidden = true;
+    fallback.hidden = false;
+  };
+  document.addEventListener('error', (event) => showCoverFallback(event.target), true);
+  $$('img[data-cover-external]').forEach((img) => {
+    if (img.complete && img.naturalWidth === 0) showCoverFallback(img);
+  });
 
   const cardHtml = (book) => {
     const external = Boolean(book.externalOnly);
@@ -559,7 +578,7 @@
   /* ---------------- catálogo com filtros e ordenação local ---------------- */
   const catalogPage = $('[data-catalog-page]');
   if (catalogPage) {
-    const grid = $('[data-catalog-grid]', catalogPage);
+    const grid = $('[data-catalog-grid] .card-grid', catalogPage);
     const cards = grid ? $$('.novel-card', grid) : [];
     const searchInput = $('[data-catalog-search]', catalogPage);
     const typeSelect = $('[data-catalog-type]', catalogPage);
@@ -683,7 +702,7 @@
     const input = $('[data-search-input]', searchPage);
     const typeSelect = $('[data-search-type]', searchPage);
     const audienceSelect = $('[data-search-audience]', searchPage);
-    const grid = $('[data-search-grid]', searchPage);
+    const grid = $('[data-search-grid] .card-grid', searchPage);
     const cards = grid ? $$('.novel-card', grid) : [];
     const countEl = $('[data-search-count]', searchPage);
     const emptyEl = $('[data-search-empty]', searchPage);

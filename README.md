@@ -24,7 +24,7 @@ Plataforma SSR para descobrir, catalogar e ler obras reais com **títulos, autor
 | MangaDex | Quadrinhos, mangás e obras seriadas | Metadados + link oficial |
 | Wattpad | Web novels, originais e fanfics | Metadados + link oficial |
 
-- Obras de fontes externas (AniList, MangaDex, Wattpad e Open Library) entram como **ficha de catálogo**: o app exibe apenas metadados públicos e o botão para a fonte oficial, sem copiar texto ou capas protegidas.
+- Obras de fontes externas (AniList, MangaDex, Wattpad e Open Library) entram como **ficha de catálogo**: o app exibe apenas metadados públicos, a capa carregada da CDN oficial (quando disponível) e o botão para a fonte oficial, sem copiar texto ou arquivos de capa protegidos.
 - A sinalização `is_adult` vem dos próprios metadados das fontes (por exemplo `isAdult` no AniList, `contentRating` no MangaDex e `mature`/tags no Wattpad) e é exibida como informação — não há bloqueio de idade.
 - O ranking combina prioridade por obras/tipos/gêneros recorrentes, frescor (`source_updated_at`) e popularidade da fonte, com cache curto e tolerância a falha parcial quando uma das fontes não responde.
 
@@ -71,12 +71,12 @@ A versão pública gratuita roda em **https://evilcorpoficial-hue.github.io/evil
 
 - Acervo curado com **51 obras reais**: 16 clássicos de domínio público com capítulos divididos a partir do texto original e leitura no navegador + 35 fichas externas verificadas (AniList, MangaDex e Wattpad), das quais 21 são sinalizadas +18.
 - Catálogo com filtros combinados por tipo, gênero, público (“Somente +18”/“Sem +18”) e ordenação por acessos recorrentes; busca com filtros de tipo e público.
-- Capas dos clássicos são exibidas normalmente; obras externas usam capa tipográfica com tipo, iniciais e selo 18+ quando aplicável, sem copiar artes protegidas.
+- Capas dos clássicos são baixadas do Project Gutenberg no build. Obras externas exibem a capa oficial por hotlink das CDNs de origem (`s4.anilist.co`, `img.wattpad.com`, `uploads.mangadex.org`), com fallback tipográfico (tipo, iniciais e selo 18+ quando aplicável) caso a imagem não carregue — nenhum arquivo de capa externa é copiado para o repositório ou para `dist/`. Observação: o CDN do MangaDex aplica verificação anti-bot a imagens requisitadas por navegadores de outros sites, então as 5 fichas do MangaDex normalmente exibem o fallback tipográfico; a URL oficial da capa segue salva no catálogo e o link para a página oficial permanece disponível.
 - Busca, favoritos (“Minha estante”), progresso de leitura dos clássicos, preferências do leitor e sinais anônimos de acessos recorrentes (obras, tipos, gêneros, buscas) ficam salvos somente no `localStorage` do próprio navegador.
 - Sem cadastro, comentários ou uploads nessa versão; o app Express completo continua no repositório e pode ser publicado no Render.
 
 ```bash
-npm run build:static     # gera dist/ com o catálogo, textos e capas
+npm run build:static     # gera dist/ com o catálogo, textos e capas dos clássicos
 npm run preview:static   # pré-visualiza em http://127.0.0.1:4173/evil-novel/
 ```
 

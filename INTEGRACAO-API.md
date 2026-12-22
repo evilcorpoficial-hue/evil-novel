@@ -8,11 +8,11 @@ O catálogo padrão (`CATALOG_PROVIDER=gutendex`) é **multi-fonte** e não exig
 |---|---|---|
 | **Gutendex** (Project Gutenberg) | Clássicos e obras de domínio público | Sim, quando `content_url` está disponível |
 | **Open Library** | Fallback bibliográfico e capas públicas | Não (apenas metadados e link oficial) |
-| **AniList** (GraphQL) | Mangás, manhwas, manhuas, light novels e +18 | Não (apenas metadados e link oficial) |
-| **MangaDex** | Mangás, manhwas, manhuas, quadrinhos e +18 | Não (apenas metadados e link oficial) |
-| **Wattpad** (API v3) | Fanfics, web novels e originais | Não (apenas metadados e link oficial) |
+| **AniList** (GraphQL) | Mangás, manhwas, manhuas, light novels e +18 | Não (metadados, capa oficial e link) |
+| **MangaDex** | Mangás, manhwas, manhuas, quadrinhos e +18 | Não (metadados, capa oficial e link) |
+| **Wattpad** (API v3) | Fanfics, web novels e originais | Não (metadados, capa oficial e link) |
 
-Cada resultado passa por um formato normalizado com `source_id`, `source_url`, `provider`, `type`, `is_adult`, `language` e `verified`. A aplicação não pede a um modelo de IA que se lembre de títulos.
+Cada resultado passa por um formato normalizado com `source_id`, `source_url`, `provider`, `type`, `is_adult`, `language`, `cover_url` e `verified`. A aplicação não pede a um modelo de IA que se lembre de títulos; as capas externas são carregadas por hotlink da CDN oficial da fonte e nunca copiadas para o repositório.
 
 ### Tipos de obra aceitos
 
@@ -91,6 +91,7 @@ Accept: application/json
 - Consulta `Page.media(type: MANGA, ...)` com filtros de `search`, país de origem (`JP`, `KR`, `CN`, `TW`), formato (`NOVEL`) e `isAdult`.
 - Mapeamento de tipo: `KR` → `Manhwa`, `CN`/`TW` → `Manhua`, `format: NOVEL` → `Light Novel`/`Web Novel`, demais → `Manga`.
 - `source_id` = `anilist:<id>`; `source_url` = `https://anilist.co/manga/<id>`; `is_adult` = `isAdult`.
+- `cover_url` vem de `coverImage.extraLarge` (CDN oficial `s4.anilist.co`, exibida por hotlink).
 - Popularidade (`popularity`) vira `source_downloads` e `updatedAt` vira `source_updated_at`.
 
 ## 4. MangaDex
@@ -103,7 +104,7 @@ Accept: application/json
 - Autenticação: **não exige chave**.
 - O filtro `contentRating[]` inclui `erotica` e `pornographic` apenas quando obras +18 estão permitidas; esses ratings também definem `is_adult`.
 - Mapeamento por `originalLanguage`: `ko` → `Manhwa`, `zh` → `Manhua`, `ja` → `Manga`, demais → `Comic`.
-- `source_id` = `mangadex:<uuid>`; `source_url` = `https://mangadex.org/title/<uuid>`; capas públicas de `uploads.mangadex.org` apenas para metadados.
+- `source_id` = `mangadex:<uuid>`; `source_url` = `https://mangadex.org/title/<uuid>`; a capa oficial (`cover_art`) é exibida por hotlink de `uploads.mangadex.org`, sem cópia local.
 
 ## 5. Wattpad (API v3)
 
@@ -115,7 +116,7 @@ Accept: application/json
 - Autenticação: **não exige chave**.
 - `type` = `Fanfic`; idioma convertido para código curto (`en`, `pt`, `es`, ...).
 - `is_adult` = `mature === true` ou tags adultas conhecidas (`adult`, `erotica`, `smut`, `nsfw`, `18+`, etc.).
-- `source_id` = `wattpad:<id>`; `source_url` = `https://www.wattpad.com/story/<id>` (ou URL oficial retornada).
+- `source_id` = `wattpad:<id>`; `source_url` = `https://www.wattpad.com/story/<id>` (ou URL oficial retornada); a capa oficial é exibida por hotlink de `img.wattpad.com` (em resolução maior, `-512-`), sem cópia local.
 - A API não possui filtro server-side confiável de +18; o filtro é aplicado sobre os resultados retornados.
 
 ## 6. Ranking multi-fonte
@@ -252,6 +253,8 @@ O número de títulos varia conforme o banco.
 `lib/discovery.js` valida campos, limita enums do banco (`WORK_TYPES` e flags), preserva idioma, capa, fonte e `source_updated_at`, e deduplica por `(source, source_id)` e slug. Inserções são transacionais. Gêneros são normalizados em português e IDs estáveis têm namespace do provedor (`gutenberg:`, `openlibrary:`, `anilist:`, `mangadex:`, `wattpad:`).
 
 Apenas obras `gutenberg:` carregam capítulos/texto integral (`ensureChapters`); as demais permanecem como fichas de metadados com link oficial.
+
+Na versão estática, `static-data/books.js` guarda `coverUrl` (URL `https://` na CDN oficial do provedor) nas fichas externas; o build valida o host, expõe `coverUrl` em `dist/catalog.json` e renderiza a imagem com `referrerpolicy="no-referrer"` e fallback tipográfico oculto. Só os clássicos têm arquivos de capa em `dist/assets/covers/`. Como o CDN do MangaDex aplica verificação anti-bot a hotlinks de navegador, as fichas do MangaDex normalmente recorrem ao fallback tipográfico sem bloquear a ficha nem o link oficial.
 
 O sync inicial e o ciclo de 12 horas atualizam o catálogo. Falhas são registradas em `data/logs/discovery.log` e o estado não é apresentado como sucesso quando a fonte falha.
 

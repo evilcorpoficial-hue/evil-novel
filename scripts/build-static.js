@@ -3,7 +3,9 @@
 /**
  * Gera a versão estática pública do Evil Novel para o GitHub Pages.
  *
- * - Textos, capas e metadados vêm do Project Gutenberg (domínio público).
+ * - Clássicos: textos, capas e metadados vêm do Project Gutenberg (domínio público).
+ * - Fichas externas: metadados reais, capa oficial por URL pública da CDN de
+ *   origem (com fallback tipográfico) e link para a página oficial.
  * - Nenhum título, autor ou texto é gerado por IA.
  * - O resultado fica em dist/ e usa apenas HTML, CSS e JavaScript estáticos.
  */
@@ -46,6 +48,11 @@ const PROVIDER_HOSTS = {
   MangaDex: ['mangadex.org'],
   Wattpad: ['wattpad.com'],
   'Project Gutenberg': ['gutenberg.org'],
+};
+const COVER_HOSTS = {
+  AniList: ['s4.anilist.co'],
+  MangaDex: ['uploads.mangadex.org'],
+  Wattpad: ['img.wattpad.com'],
 };
 
 let ALL_GENRES = [];
@@ -154,6 +161,18 @@ function isOfficialSourceUrl(provider, sourceUrl) {
   }
 }
 
+function isOfficialCoverUrl(provider, coverUrl) {
+  try {
+    const url = new URL(coverUrl);
+    if (url.protocol !== 'https:') return false;
+    const hosts = COVER_HOSTS[provider] || [];
+    const host = url.hostname.toLowerCase();
+    return hosts.some(allowed => host === allowed || host.endsWith(`.${allowed}`));
+  } catch {
+    return false;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* download e cache                                                    */
 /* ------------------------------------------------------------------ */
@@ -230,6 +249,7 @@ async function loadCatalog() {
       chapters: [],
       words: 0,
       cover: null,
+      coverUrl: null,
       genreSlugs: (meta.genres || []).map(slugify).filter(Boolean),
     };
 
@@ -240,8 +260,12 @@ async function loadCatalog() {
       if (!/^(anilist|mangadex|wattpad):/.test(String(base.sourceId || ''))) {
         throw new Error(`sourceId externo inválido para "${meta.title}": ${base.sourceId}`);
       }
-      books.push({ ...base, year: meta.year || null, sourceUrl: meta.sourceUrl });
-      console.log(`  ${meta.title}: ficha externa (${typeLabel(type)} · ${base.provider}${base.isAdult ? ' · 18+' : ''})`);
+      const coverUrl = typeof meta.coverUrl === 'string' ? meta.coverUrl.trim() : '';
+      if (coverUrl && !isOfficialCoverUrl(base.provider, coverUrl)) {
+        throw new Error(`Capa oficial inválida para "${meta.title}" (${base.provider}).`);
+      }
+      books.push({ ...base, coverUrl, year: meta.year || null, sourceUrl: meta.sourceUrl });
+      console.log(`  ${meta.title}: ficha externa (${typeLabel(type)} · ${base.provider}${base.isAdult ? ' · 18+' : ''}${coverUrl ? ' · capa oficial' : ''})`);
       continue;
     }
 
@@ -371,7 +395,7 @@ function footerHtml(base) {
   </div>
   <div class="footer-base container">
     <span>© ${BUILD_YEAR} Evil Novel — projeto educacional.</span>
-    <span>Clássicos em domínio público no Gutenberg; as demais obras exibem apenas metadados e links oficiais. Capas e textos pertencem aos acervos de origem.</span>
+    <span>Clássicos em domínio público no Gutenberg; as demais obras exibem metadados, capa oficial carregada da fonte e link para a página oficial. Capas e textos pertencem aos acervos de origem.</span>
   </div>
 </footer>`;
 }
@@ -418,18 +442,27 @@ ${body}
 /* componentes                                                         */
 /* ------------------------------------------------------------------ */
 
-function coverHtml(book, base, { large = false, eager = false } = {}) {
-  if (book.cover) {
-    return `<img src="${base}${book.cover}" alt="Capa de ${esc(book.title)}" width="240" height="360" ${eager ? '' : 'loading="lazy"'}>`;
-  }
-  if (book.externalOnly) {
-    const typeClass = typeSlug(book.type);
-    return `<span class="cover-fallback cover-fallback--external cover-fallback--${typeClass}${large ? ' cover-fallback--lg' : ''}" role="img" aria-label="Ficha de ${esc(book.title)} (${esc(typeLabel(book.type))})">
+function externalCoverFallbackHtml(book, { large = false, hidden = false } = {}) {
+  const typeClass = typeSlug(book.type);
+  return `<span class="cover-fallback cover-fallback--external cover-fallback--${typeClass}${large ? ' cover-fallback--lg' : ''}" role="img" aria-label="Ficha de ${esc(book.title)} (${esc(typeLabel(book.type))})" data-cover-fallback${hidden ? ' hidden' : ''}>
       <span class="cover-type">${esc(typeLabel(book.type))}</span>
       <span class="cover-initials">${esc(initialsForBook(book))}</span>
       ${book.isAdult ? '<span class="cover-adult">18+</span>' : ''}
       <span class="cover-note">metadados · link oficial</span>
     </span>`;
+}
+
+function coverHtml(book, base, { large = false, eager = false } = {}) {
+  const loadingAttrs = `${eager ? '' : 'loading="lazy" '}decoding="async"`;
+  if (book.cover) {
+    return `<img src="${base}${book.cover}" alt="Capa de ${esc(book.title)}" width="240" height="360" ${loadingAttrs}>`;
+  }
+  if (book.externalOnly && book.coverUrl) {
+    return `<img class="cover-external" src="${esc(book.coverUrl)}" alt="Capa de ${esc(book.title)}" width="240" height="360" ${loadingAttrs} referrerpolicy="no-referrer" data-cover-external>
+    ${externalCoverFallbackHtml(book, { large, hidden: true })}`;
+  }
+  if (book.externalOnly) {
+    return externalCoverFallbackHtml(book, { large });
   }
   return `<span class="cover-fallback${large ? ' cover-fallback--lg' : ''}">${esc(initialsForBook(book))}</span>`;
 }
@@ -507,9 +540,7 @@ function buildHome(books) {
   ];
   const showcase = showcaseSlugs.map(slug => external.find(book => book.slug === slug)).filter(Boolean);
 
-  const featuredCover = featured.cover
-    ? `<img src="${base}${featured.cover}" alt="Capa de ${esc(featured.title)}" width="285" height="392">`
-    : `<span class="cover-fallback cover-fallback--lg">${esc(initialsForBook(featured))}</span>`;
+  const featuredCover = coverHtml(featured, base, { large: true, eager: true });
 
   const body = `<section class="hero">
   <div class="container hero-grid">
@@ -577,7 +608,7 @@ function buildHome(books) {
     <div><span class="section-kicker">ALÉM DOS CLÁSSICOS</span><h2><a href="${base}catalog/?type=Manhwa">Mangás, manhwas, fanfics e +18</a></h2></div>
     <a class="see-all" href="${base}catalog/">Explorar por tipo →</a>
   </div>
-  <p class="signal-note">Fichas com metadados reais de AniList, MangaDex e Wattpad e link para a página oficial. Obras +18 levam o selo 18+; nenhum texto ou capa protegida é copiado para este site.</p>
+  <p class="signal-note">Fichas com metadados reais e capas oficiais carregadas de AniList, MangaDex e Wattpad, com link para a página oficial. Obras +18 levam o selo 18+; nenhum texto ou arquivo de capa protegido é copiado para este site.</p>
   ${typeShortcutsHtml(base, books)}
   ${gridHtml(showcase, base)}
 </section>
@@ -594,7 +625,7 @@ function buildHome(books) {
   <div class="cta-box">
     <span class="section-kicker">LEITURA SEM COMPLICAÇÃO</span>
     <h2>Seu próximo clássico — ou seu próximo manhwa — começa com uma busca.</h2>
-    <p>Os textos e capas dos clássicos vêm do <a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>, com catálogo público do <a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex</a>. Mangás, manhwas, manhuas, light novels, fanfics, quadrinhos e obras +18 entram como fichas com metadados reais de <a href="https://anilist.co/" target="_blank" rel="noopener noreferrer">AniList</a>, <a href="https://mangadex.org/" target="_blank" rel="noopener noreferrer">MangaDex</a> e <a href="https://www.wattpad.com/" target="_blank" rel="noopener noreferrer">Wattpad</a>, sempre com link para a página oficial. Nenhum título ou trecho é gerado por IA. Seus favoritos e o progresso de leitura ficam salvos apenas neste navegador.</p>
+    <p>Os textos e capas dos clássicos vêm do <a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>, com catálogo público do <a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex</a>. Mangás, manhwas, manhuas, light novels, fanfics, quadrinhos e obras +18 entram como fichas com metadados reais e capas oficiais carregadas de <a href="https://anilist.co/" target="_blank" rel="noopener noreferrer">AniList</a>, <a href="https://mangadex.org/" target="_blank" rel="noopener noreferrer">MangaDex</a> e <a href="https://www.wattpad.com/" target="_blank" rel="noopener noreferrer">Wattpad</a>, sempre com link para a página oficial. Nenhum título ou trecho é gerado por IA. Seus favoritos e o progresso de leitura ficam salvos apenas neste navegador.</p>
     <div class="cta-actions">
       <a class="btn btn-primary" href="${base}catalog/">Explorar o acervo</a>
       <a class="btn btn-outline" href="${base}library/">Abrir minha estante</a>
@@ -726,7 +757,7 @@ function buildBook(book, books) {
 
   const hostingPanel = isExternal
     ? `<div class="hosting-panel">
-            <p class="hosting-note"><strong>Ficha de catálogo.</strong> O Evil Novel exibe apenas metadados públicos e o link para a página oficial em ${esc(book.provider)}. O texto e as artes completos estão disponíveis somente na fonte de origem — nenhum conteúdo protegido é copiado ou hospedado aqui.</p>
+            <p class="hosting-note"><strong>Ficha de catálogo.</strong> O Evil Novel exibe apenas metadados públicos, a capa carregada da CDN oficial e o link para a página oficial em ${esc(book.provider)}. O texto e as artes completas estão disponíveis somente na fonte de origem — nenhum conteúdo protegido é copiado ou hospedado aqui.</p>
             ${book.isAdult ? '<p class="hosting-note">Obra sinalizada como <strong>+18</strong>. O acesso à fonte oficial é destinado apenas a maiores de 18 anos.</p>' : ''}
             <p class="hosting-note">Salve na sua estante para encontrar depois: os favoritos ficam somente neste navegador. <a href="${base}library/">Abrir minha estante</a>.</p>
           </div>`
@@ -1023,7 +1054,7 @@ function buildAbout(books) {
     <section>
       <h2>De onde vêm os textos, metadados e capas</h2>
       <p>Os textos integrais, capas e metadados dos clássicos vêm do <a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg</a>, a mais antiga biblioteca digital de livros de domínio público. O catálogo público é consultado pelo <a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex</a>, uma API aberta sobre o acervo do Gutenberg. Esses clássicos estão disponíveis em inglês, no idioma original em que foram catalogados.</p>
-      <p>As fichas das obras contemporâneas usam apenas metadados públicos e o link para a página oficial em ${providers.map(name => `<strong>${esc(name)}</strong>`).join(', ')}. Nenhum capítulo, texto integral ou capa protegida dessas obras é copiado ou hospedado neste site: a leitura acontece na fonte de origem, em uma nova aba. Para obras +18, o acesso ao conteúdo completo é destinado apenas a maiores de 18 anos.</p>
+      <p>As fichas das obras contemporâneas usam apenas metadados públicos, capas oficiais carregadas diretamente das CDNs de origem e o link para a página oficial em ${providers.map(name => `<strong>${esc(name)}</strong>`).join(', ')}. Nenhum capítulo, texto integral ou arquivo de capa protegida dessas obras é copiado ou hospedado neste site: as imagens são exibidas a partir da fonte e a leitura acontece na página oficial, em uma nova aba. Para obras +18, o acesso ao conteúdo completo é destinado apenas a maiores de 18 anos.</p>
     </section>
     <section>
       <h2>Como funcionam o selo 18+ e a priorização local</h2>
@@ -1160,6 +1191,7 @@ async function main() {
     genreSlugs: book.genreSlugs,
     description: book.description,
     cover: book.cover,
+    coverUrl: book.coverUrl || null,
     chapters: book.chapters.map(chapter => ({ number: chapter.number, title: chapter.title })),
     words: book.words,
     gutenbergId: book.gutenbergId || null,

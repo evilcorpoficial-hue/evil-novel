@@ -16,6 +16,10 @@
 .footer-base { border-top-color: rgba(214,168,95,.1); }
 
 /* ---------- capas / cards ---------- */
+img.cover-external {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  background: linear-gradient(135deg, #3a2c26, #1e1a18);
+}
 .cover-fallback {
   background: linear-gradient(135deg, #3a2c26, #1e1a18);
   color: rgba(214,168,95,.78); font-family: var(--display);
