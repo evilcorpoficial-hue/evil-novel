@@ -17,6 +17,10 @@ const discovery = require('../lib/discovery');
 const accessSignals = require('../lib/access-signals');
 const catalog = require('../lib/catalog-provider');
 const { hashPassword } = require('../lib/auth');
+const squidgeFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'squidgeworld-naruto.html'), 'utf8');
+const portkeyFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'portkey-search.html'), 'utf8');
+const mediaMinerFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'mediaminer-search.html'), 'utf8');
+const mediaMinerAdultFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'mediaminer-adult.html'), 'utf8');
 
 let server;
 let base;
@@ -69,6 +73,9 @@ test('health e home renderizam com catálogo e layout novo', async () => {
   assert.match(html, /Open Library/);
   assert.match(html, /id="novels-section"/);
   assert.match(html, /\/covers\/alt\/pride-and-prejudice\.svg/);
+  assert.match(html, /SquidgeWorld Archive/);
+  assert.match(html, /Portkey Archive/);
+  assert.match(html, /MediaMiner/);
 });
 
 test('capa alternativa SVG é gerada para obras sem capa da API', async () => {
@@ -177,6 +184,309 @@ test('divisor de texto reconhece capítulos sem gerar conteúdo', () => {
   assert.match(chapters[1].content, /segundo capítulo/);
 });
 
+test('SquidgeWorld e Portkey: parser offline, normalização, +18 e busca filtrada', async () => {
+  assert.ok(catalog.ALL_SOURCES.includes('squidgeworld'));
+  assert.ok(catalog.ALL_SOURCES.includes('portkey'));
+  assert.match(catalog.PROVIDER_NAME, /SquidgeWorld Archive/);
+  assert.match(catalog.PROVIDER_NAME, /Portkey Archive/);
+
+  // SquidgeWorld: página pública de tag com 2 cards reais (Teen e Explicit)
+  const cards = catalog.parseSquidgeWorldWorksHtml(squidgeFixture);
+  assert.deepEqual(cards.map(c => c.id), [72514, 85425]);
+  assert.deepEqual(cards[0].fandoms, ['Naruto']);
+  assert.equal(cards[0].rating, 'teen');
+  assert.equal(cards[0].complete, true);
+  assert.equal(cards[0].language, 'en');
+  assert.equal(cards[0].words, 5707);
+  assert.equal(cards[0].chapters, 1);
+  assert.equal(cards[0].kudos, 79);
+  assert.equal(cards[0].hits, 488);
+  assert.ok(cards[0].tags.includes('Fluff'));
+  assert.equal(cards[1].rating, 'explicit');
+  assert.equal(cards[1].ratingLabel, 'Explicit');
+  assert.equal(cards[1].complete, true);
+
+  const squidgeWorks = cards.map(catalog.normalizeSquidgeWorld);
+  const cleanCard = squidgeWorks[0];
+  assert.equal(cleanCard.source_id, 'squidgeworld:72514');
+  assert.equal(cleanCard.source_url, 'https://squidgeworld.org/works/72514');
+  assert.equal(cleanCard.provider, 'SquidgeWorld Archive');
+  assert.equal(cleanCard.type, 'Fanfic');
+  assert.equal(cleanCard.is_adult, false);
+  assert.equal(cleanCard.status, 'Completed');
+  assert.equal(cleanCard.language, 'en');
+  assert.equal(cleanCard.source_updated_at, '2023-10-08T00:00:00.000Z');
+  assert.equal(cleanCard.alt_title, 'Naruto');
+  assert.match(cleanCard.description, /Five times Naruto/);
+  assert.equal(cleanCard.year, 2023);
+  const explicitCard = squidgeWorks[1];
+  assert.equal(explicitCard.source_id, 'squidgeworld:85425');
+  assert.equal(explicitCard.is_adult, true);
+  assert.ok(explicitCard.genres.includes('Fanfic'));
+  assert.ok(explicitCard.genres.includes('Adulto (+18)'));
+  assert.ok(!explicitCard.genres.includes('Infantojuvenil'));
+  assert.equal(explicitCard.source_updated_at, '2020-06-12T00:00:00.000Z');
+
+  // Portkey: busca HTML real com 1 NC17 e 1 PG13
+  const stories = catalog.parsePortkeySearchHtml(portkeyFixture);
+  assert.deepEqual(stories.map(s => s.id), [8159, 4565]);
+  assert.equal(stories[0].rating, 'NC17');
+  assert.equal(stories[1].rating, 'PG13');
+  const portkeyWorks = stories.map(catalog.normalizePortkey);
+  assert.equal(portkeyWorks[0].source_id, 'portkey:8159');
+  assert.equal(portkeyWorks[0].title, 'All Roads Lead Back: Take2');
+  assert.equal(portkeyWorks[0].author, 'pandiesboxx');
+  assert.equal(portkeyWorks[0].is_adult, true);
+  assert.equal(portkeyWorks[0].source_url, 'https://portkey-archive.org/story/8159/');
+  assert.equal(portkeyWorks[0].provider, 'Portkey Archive');
+  assert.equal(portkeyWorks[0].type, 'Fanfic');
+  assert.ok(portkeyWorks[0].genres.includes('Adulto (+18)'));
+  assert.equal(portkeyWorks[0].alt_title, 'Harry Potter · Harry & Hermione');
+  assert.equal(portkeyWorks[0].source_updated_at, '2009-01-01T00:00:00.000Z');
+  assert.equal(portkeyWorks[1].source_id, 'portkey:4565');
+  assert.equal(portkeyWorks[1].is_adult, false);
+  assert.ok(!portkeyWorks[1].genres.includes('Adulto (+18)'));
+
+  // MediaMiner: busca HTML real com cards livres (T) e cards +18 (X = NC17)
+  assert.ok(catalog.ALL_SOURCES.includes('mediaminer'));
+  assert.match(catalog.PROVIDER_NAME, /MediaMiner/);
+  const mediaCards = catalog.parseMediaMinerSearchHtml(mediaMinerFixture);
+  assert.equal(mediaCards.length, 15);
+  assert.equal(mediaCards[0].id, 174600);
+  assert.equal(mediaCards[0].title, 'The Golden Prince and His Blossom');
+  assert.equal(mediaCards[0].author, 'WhiteKnight20');
+  assert.equal(mediaCards[0].rating, 'T');
+  assert.match(mediaCards[0].ratingLabel, /^T - Teen/);
+  assert.deepEqual(mediaCards[0].fandoms, ['Naruto']);
+  assert.deepEqual(mediaCards[0].genres, ['Drama', 'Fantasy', 'Romance']);
+  assert.deepEqual(mediaCards[0].types, ['Alternate Universe']);
+  assert.equal(mediaCards[0].updated, 'July 18, 2026 18:05 PDT');
+  assert.equal(mediaCards[0].chapters, 2);
+  assert.equal(mediaCards[0].words, 610);
+  assert.equal(mediaCards[0].visits, 201);
+  assert.match(mediaCards[0].summary, /political royal AU/);
+
+  const mediaWorks = mediaCards.map(catalog.normalizeMediaMiner);
+  const cleanMedia = mediaWorks[0];
+  assert.equal(cleanMedia.source_id, 'mediaminer:174600');
+  assert.equal(cleanMedia.source_url, 'https://www.mediaminer.org/fanfic/s/naruto-fan-fiction/the-golden-prince-and-his-blossom/174600');
+  assert.equal(cleanMedia.provider, 'MediaMiner');
+  assert.equal(cleanMedia.type, 'Fanfic');
+  assert.equal(cleanMedia.is_adult, false);
+  assert.equal(cleanMedia.status, 'Ongoing');
+  assert.equal(cleanMedia.language, 'en');
+  assert.equal(cleanMedia.alt_title, 'Naruto');
+  assert.equal(cleanMedia.source_updated_at, '2026-07-19T01:05:00.000Z');
+  assert.equal(cleanMedia.source_downloads, 201);
+  assert.equal(cleanMedia.year, 2026);
+  assert.ok(cleanMedia.genres.includes('Fanfic'));
+  assert.ok(!cleanMedia.genres.includes('Adulto (+18)'));
+
+  const mediaAdultCards = catalog.parseMediaMinerSearchHtml(mediaMinerAdultFixture);
+  assert.equal(mediaAdultCards.length, 15);
+  assert.equal(mediaAdultCards[0].id, 173946);
+  assert.equal(mediaAdultCards[0].rating, 'X');
+  assert.match(mediaAdultCards[0].ratingLabel, /^X - Adult/);
+  assert.deepEqual(mediaAdultCards[0].fandoms, ['Twilight', 'Harry Potter - Series']);
+  assert.equal(mediaAdultCards[0].words, 23800);
+  assert.equal(mediaAdultCards[0].visits, 12100);
+  const adultMedia = catalog.normalizeMediaMiner(mediaAdultCards[0]);
+  assert.equal(adultMedia.source_id, 'mediaminer:173946');
+  assert.equal(adultMedia.is_adult, true);
+  assert.ok(adultMedia.genres.includes('Adulto (+18)'));
+  assert.ok(adultMedia.genres.includes('BL'));
+  assert.ok(adultMedia.genres.includes('Fanfic'));
+  assert.equal(adultMedia.alt_title, 'Twilight · Harry Potter - Series');
+  assert.equal(adultMedia.source_updated_at, '2026-03-02T04:35:00.000Z');
+  assert.equal(adultMedia.source_downloads, 12100);
+
+  // Busca e agregação com fetch mockado (sem rede): apelidos, filtros +18 e cache de metadados
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  try {
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      calls.push(url);
+      if (url.hostname !== 'squidgeworld.org') throw new Error(`Host inesperado no teste: ${url.hostname}`);
+      const tag = decodeURIComponent(url.pathname.replace(/^\/tags\//, '').replace(/\/works$/, ''));
+      if (tag.toLowerCase() === 'zzzznotagzzzz') {
+        return new Response('not found', { status: 404, headers: { 'Content-Type': 'text/html' } });
+      }
+      return new Response(squidgeFixture, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    };
+
+    const byAlias = await catalog.searchSquidgeWorld({ query: 'witcher', limit: 5 });
+    assert.equal(byAlias.works.length, 2);
+    assert.equal(byAlias.total, 2);
+    assert.equal(byAlias.provider, 'SquidgeWorld Archive');
+    const aliasPath = decodeURIComponent(calls[0].pathname);
+    assert.equal(aliasPath, '/tags/Wied\u017amin | The Witcher - All Media Types/works');
+    assert.equal(calls[0].searchParams.get('work_search[sort_column]'), 'kudos_count');
+    assert.equal(calls[0].searchParams.get('work_search[sort_direction]'), 'desc');
+    assert.equal(calls[0].searchParams.getAll('include_work_search[rating_ids][]').length, 0);
+
+    // metadados do card ficam em cache: getWorkDetails não baixa a página de texto da obra
+    const callsBeforeDetails = calls.length;
+    const details = await catalog.getWorkDetails('squidgeworld:85425');
+    assert.equal(details.ok, true);
+    assert.equal(details.work.source_id, 'squidgeworld:85425');
+    assert.equal(details.work.is_adult, true);
+    assert.match(details.description, /When Butsuma/);
+    assert.equal(calls.length, callsBeforeDetails);
+    const missingDetails = await catalog.getWorkDetails('squidgeworld:999999');
+    assert.equal(missingDetails.ok, false);
+    assert.equal(calls.length, callsBeforeDetails);
+
+    const clean = await catalog.searchSquidgeWorld({ query: 'witcher', includeAdult: false, limit: 5 });
+    assert.deepEqual(clean.works.map(w => w.source_id), ['squidgeworld:72514']);
+    assert.equal(clean.total, 1);
+    assert.ok(clean.works.every(w => !w.is_adult));
+
+    const explicitOnly = await catalog.searchSquidgeWorld({ query: 'witcher', adultOnly: true, limit: 5 });
+    assert.deepEqual(explicitOnly.works.map(w => w.source_id), ['squidgeworld:85425']);
+    assert.ok(explicitOnly.works.every(w => w.is_adult));
+    const explicitCall = calls[calls.length - 1];
+    assert.deepEqual(explicitCall.searchParams.getAll('include_work_search[rating_ids][]'), ['1063754175']);
+
+    const unknown = await catalog.searchSquidgeWorld({ query: 'zzzznotagzzzz', limit: 3 });
+    assert.deepEqual(unknown.works, []);
+    assert.equal(unknown.total, 0);
+    assert.ok(calls.some(u => decodeURIComponent(u.pathname).includes('zzzznotagzzzz')));
+
+    const skipTypes = await catalog.searchSquidgeWorld({ query: 'witcher', types: ['Novel'], limit: 3 });
+    assert.deepEqual(skipTypes.works, []);
+
+    const aggregate = await catalog.searchWorks({ query: 'witcher', types: ['Fanfic'], sources: ['squidgeworld'], limit: 4 });
+    assert.equal(aggregate.ok, true);
+    assert.deepEqual(aggregate.providers, ['SquidgeWorld Archive']);
+    assert.equal(aggregate.works.length, 2);
+    assert.ok(aggregate.works.every(w => w.source_id.startsWith('squidgeworld:')));
+
+    // MediaMiner: busca HTML filtrada por rating e metadados em cache
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      calls.push(url);
+      if (url.hostname !== 'www.mediaminer.org') throw new Error(`Host inesperado no teste: ${url.hostname}`);
+      const rate = url.searchParams.get('rate');
+      const html = rate === 'X' || rate === 'YX' ? mediaMinerAdultFixture : mediaMinerFixture;
+      return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    };
+    const mmAll = await catalog.searchMediaMiner({ query: 'Naruto', limit: 4 });
+    assert.equal(mmAll.provider, 'MediaMiner');
+    assert.equal(mmAll.works.length, 4);
+    assert.ok(mmAll.works.some(w => w.is_adult));
+    assert.ok(mmAll.works.some(w => !w.is_adult));
+    const mmAllCalls = calls.slice(-2);
+    assert.equal(mmAllCalls[0].searchParams.get('srch'), 'Naruto');
+    assert.equal(mmAllCalls[0].searchParams.get('srcht'), 'srchb');
+    assert.deepEqual(mmAllCalls.map(u => u.searchParams.get('rate')), ['AT', 'YX']);
+
+    const mmClean = await catalog.searchMediaMiner({ query: 'Naruto', includeAdult: false, limit: 6 });
+    assert.equal(mmClean.works.length, 6);
+    assert.ok(mmClean.works.every(w => !w.is_adult));
+    assert.equal(calls[calls.length - 1].searchParams.get('rate'), 'AY');
+
+    const mmAdult = await catalog.searchMediaMiner({ query: 'Harry', adultOnly: true, limit: 5 });
+    assert.equal(mmAdult.works.length, 5);
+    assert.ok(mmAdult.works.every(w => w.is_adult));
+    assert.equal(calls[calls.length - 1].searchParams.get('rate'), 'X');
+    assert.ok(mmAdult.works.some(w => w.source_id === 'mediaminer:173946'));
+
+    const mmCallsBeforeDetails = calls.length;
+    const mmDetails = await catalog.getWorkDetails('mediaminer:174600');
+    assert.equal(mmDetails.ok, true);
+    assert.equal(mmDetails.work.source_id, 'mediaminer:174600');
+    assert.equal(mmDetails.work.is_adult, false);
+    assert.match(mmDetails.description, /political royal AU/);
+    assert.equal(calls.length, mmCallsBeforeDetails);
+    const mmMissingDetails = await catalog.getWorkDetails('mediaminer:999999');
+    assert.equal(mmMissingDetails.ok, false);
+    assert.equal(calls.length, mmCallsBeforeDetails);
+
+    const mmAggregate = await catalog.searchWorks({ query: 'Naruto', types: ['Fanfic'], sources: ['mediaminer'], limit: 6 });
+    assert.equal(mmAggregate.ok, true);
+    assert.deepEqual(mmAggregate.providers, ['MediaMiner']);
+    assert.equal(mmAggregate.works.length, 6);
+    assert.ok(mmAggregate.works.every(w => w.source_id.startsWith('mediaminer:')));
+
+    // Portkey: filtro de rating na busca + normalização/agregação
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      calls.push(url);
+      if (url.hostname !== 'portkey-archive.org') throw new Error(`Host inesperado no teste: ${url.hostname}`);
+      return new Response(portkeyFixture, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    };
+    const portkeyClean = await catalog.searchPortkey({ query: 'love', includeAdult: false, limit: 10 });
+    assert.deepEqual(portkeyClean.works.map(w => w.source_id), ['portkey:4565']);
+    assert.ok(!portkeyClean.works[0].is_adult);
+    const portkeyCleanUrl = calls[calls.length - 1];
+    assert.equal(portkeyCleanUrl.searchParams.get('title'), 'love');
+    assert.equal(portkeyCleanUrl.searchParams.get('sort'), 'words-desc');
+    assert.ok(portkeyCleanUrl.searchParams.getAll('rating[]').includes('pg13'));
+    assert.ok(!portkeyCleanUrl.searchParams.getAll('rating[]').includes('nc17'));
+
+    const portkeyAdult = await catalog.searchPortkey({ query: 'love', adultOnly: true, limit: 10 });
+    assert.deepEqual(portkeyAdult.works.map(w => w.source_id), ['portkey:8159']);
+    assert.ok(portkeyAdult.works.every(w => w.is_adult));
+    assert.deepEqual(calls[calls.length - 1].searchParams.getAll('rating[]'), ['nc17']);
+
+    const portkeyAggregate = await catalog.searchWorks({ query: 'love', types: ['Fanfic'], sources: ['portkey'], adultOnly: true, limit: 4 });
+    assert.equal(portkeyAggregate.ok, true);
+    assert.deepEqual(portkeyAggregate.providers, ['Portkey Archive']);
+    assert.equal(portkeyAggregate.works.length, 1);
+    assert.equal(portkeyAggregate.works[0].source_id, 'portkey:8159');
+    assert.equal(portkeyAggregate.works[0].is_adult, true);
+
+    // getWorkDetails Portkey consulta apenas a API JSON de metadados (/meta/)
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      calls.push(url);
+      return new Response(JSON.stringify({
+        result: 'success',
+        story: {
+          id: 9168, title: 'Big girls cry', author: 'Rosali', rating: 'PG13',
+          summary: 'Sinopse pública vinda da API de metadados.', genres: ['Drama', 'Romance'],
+          pairing: 'Harry & Hermione', publish_date: 1474502400, update_date: 1476316800,
+          word_count: 3659, chapter_count: 2, status: 'in_progress',
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const meta = await catalog.getWorkDetails('portkey:9168');
+    assert.equal(meta.ok, true);
+    assert.equal(meta.work.source_id, 'portkey:9168');
+    assert.equal(meta.work.is_adult, false);
+    assert.equal(meta.work.source_url, 'https://portkey-archive.org/story/9168/');
+    assert.match(meta.description, /Sinopse pública/);
+    const metaCall = calls[calls.length - 1];
+    assert.equal(metaCall.hostname, 'portkey-archive.org');
+    assert.equal(metaCall.pathname, '/api/v1/story/9168/meta/');
+
+    // SquidgeWorld sob desafio Anubis: detecta, não tenta burlar e evita novas requisições
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      calls.push(url);
+      if (url.hostname !== 'squidgeworld.org') throw new Error(`Host inesperado no teste: ${url.hostname}`);
+      return new Response(
+        '<!doctype html><html><head><title>Making sure you&#39;re not a bot!</title><link rel="stylesheet" href="/.within.website/x/xess/xess.min.css"></head></html>',
+        { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+      );
+    };
+    const callsBeforeChallenge = calls.length;
+    await assert.rejects(
+      () => catalog.searchSquidgeWorld({ query: 'uniqueanubistestzzz', limit: 3 }),
+      /anti-bot|Anubis/i,
+    );
+    assert.equal(calls.length, callsBeforeChallenge + 1);
+    await assert.rejects(
+      () => catalog.searchSquidgeWorld({ query: 'uniqueanubistestzzz2', limit: 3 }),
+      /anti-bot|Anubis/i,
+    );
+    assert.equal(calls.length, callsBeforeChallenge + 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 let manhwaWork;
 let fanficWork;
 let comicWork;
@@ -245,6 +555,92 @@ test('novos tipos de obra, +18 e metadados de fonte são persistidos e filtráve
   assert.match(browseHtml, /Fixture Manhwa Adulto/);
   assert.match(browseHtml, /adult-chip/);
   assert.ok(!browseHtml.includes('Fixture Fanfic Livre'));
+});
+
+test('SquidgeWorld, Portkey e MediaMiner: importação, fonte, selo +18 e capa alternativa', async () => {
+  const squidge = discovery.importWork({
+    title: 'Fixture Fanfic SquidgeWorld', altTitle: 'Naruto', author: 'Autora Squidge',
+    description: 'Metadados públicos da página de tag do SquidgeWorld.',
+    coverUrl: '', genres: ['Fanfic', 'Adulto (+18)'], isAdult: true, sourceId: 'squidgeworld:777001',
+    sourceUrl: 'https://squidgeworld.org/works/777001', contentUrl: '', sourceDownloads: 321,
+    provider: 'SquidgeWorld Archive', sourceUpdatedAt: '2024-05-01T00:00:00.000Z',
+    language: 'en', status: 'Completed', type: 'Fanfic', chapters: [],
+  });
+  const portkey = discovery.importWork({
+    title: 'Fixture Fanfic Portkey', altTitle: 'Harry Potter · Harry & Hermione', author: 'Autor Portkey',
+    description: 'Metadados públicos da API de metadados do Portkey Archive.',
+    coverUrl: '', genres: ['Romance', 'Fanfic', 'Adulto (+18)'], isAdult: true, sourceId: 'portkey:777002',
+    sourceUrl: 'https://portkey-archive.org/story/777002/', contentUrl: '', sourceDownloads: 654,
+    provider: 'Portkey Archive', sourceUpdatedAt: '2008-05-01T00:00:00.000Z',
+    language: 'en', status: 'Ongoing', type: 'Fanfic', chapters: [],
+  });
+  const mediaMiner = discovery.importWork({
+    title: 'Fixture Fanfic MediaMiner', altTitle: 'Harry Potter - Series', author: 'Autor MediaMiner',
+    description: 'Metadados públicos dos cards de busca do MediaMiner.',
+    coverUrl: '', genres: ['Romance', 'Fanfic', 'Adulto (+18)'], isAdult: true, sourceId: 'mediaminer:777003',
+    sourceUrl: 'https://www.mediaminer.org/fanfic/s/harry-potter-series-fan-fiction/fixture/777003',
+    contentUrl: '', sourceDownloads: 432, provider: 'MediaMiner',
+    sourceUpdatedAt: '2025-06-01T00:00:00.000Z', language: 'en', status: 'Ongoing', type: 'Fanfic', chapters: [],
+  });
+  assert.ok(squidge.novelId && portkey.novelId && mediaMiner.novelId);
+
+  const health = await (await request('/api/health')).json();
+  assert.ok(health.sources.includes('squidgeworld'));
+  assert.ok(health.sources.includes('portkey'));
+  assert.ok(health.sources.includes('mediaminer'));
+  assert.match(health.catalog, /SquidgeWorld Archive/);
+  assert.match(health.catalog, /Portkey Archive/);
+  assert.match(health.catalog, /MediaMiner/);
+
+  const row = db.prepare('SELECT slug, type, is_adult, provider, source_url, language FROM novels WHERE id = ?').get(squidge.novelId);
+  assert.equal(row.type, 'Fanfic');
+  assert.equal(row.is_adult, 1);
+  assert.equal(row.provider, 'SquidgeWorld Archive');
+  assert.equal(row.language, 'en');
+  assert.equal(row.source_url, 'https://squidgeworld.org/works/777001');
+
+  const page = await request(`/book/${row.slug}`);
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(html, /SquidgeWorld Archive/);
+  assert.match(html, /adult-badge/);
+  assert.ok(html.includes(`/covers/alt/${row.slug}.svg`));
+  const cover = await request(`/covers/alt/${row.slug}.svg`);
+  assert.equal(cover.status, 200);
+  assert.match(await cover.text(), /Fixture Fanfic SquidgeWorld/);
+
+  const portkeyRow = db.prepare('SELECT slug, provider, source_url FROM novels WHERE id = ?').get(portkey.novelId);
+  assert.equal(portkeyRow.provider, 'Portkey Archive');
+  assert.equal(portkeyRow.source_url, 'https://portkey-archive.org/story/777002/');
+  const portkeyPage = await request(`/book/${portkeyRow.slug}`);
+  const portkeyHtml = await portkeyPage.text();
+  assert.equal(portkeyPage.status, 200);
+  assert.match(portkeyHtml, /Portkey Archive/);
+  assert.match(portkeyHtml, /adult-badge/);
+  assert.ok(portkeyHtml.includes(`/covers/alt/${portkeyRow.slug}.svg`));
+
+  const mediaMinerRow = db.prepare('SELECT slug, provider, source_url, is_adult FROM novels WHERE id = ?').get(mediaMiner.novelId);
+  assert.equal(mediaMinerRow.provider, 'MediaMiner');
+  assert.equal(mediaMinerRow.is_adult, 1);
+  assert.equal(mediaMinerRow.source_url, 'https://www.mediaminer.org/fanfic/s/harry-potter-series-fan-fiction/fixture/777003');
+  const mediaMinerPage = await request(`/book/${mediaMinerRow.slug}`);
+  const mediaMinerHtml = await mediaMinerPage.text();
+  assert.equal(mediaMinerPage.status, 200);
+  assert.match(mediaMinerHtml, /MediaMiner/);
+  assert.match(mediaMinerHtml, /adult-badge/);
+  assert.ok(mediaMinerHtml.includes(`/covers/alt/${mediaMinerRow.slug}.svg`));
+  const mediaMinerCover = await request(`/covers/alt/${mediaMinerRow.slug}.svg`);
+  assert.equal(mediaMinerCover.status, 200);
+  assert.match(await mediaMinerCover.text(), /Fixture Fanfic MediaMiner/);
+
+  const listed = await (await request('/api/titles?q=Fixture%20Fanfic%20SquidgeWorld')).json();
+  assert.equal(listed.count, 1);
+  assert.equal(listed.titles[0].provider, 'SquidgeWorld Archive');
+  assert.equal(listed.titles[0].is_adult, 1);
+  const cleanFanfics = await (await request('/api/titles?type=Fanfic&adult=0')).json();
+  assert.ok(!cleanFanfics.titles.some(t => t.source_id.startsWith('squidgeworld:')));
+  assert.ok(!cleanFanfics.titles.some(t => t.source_id.startsWith('portkey:')));
+  assert.ok(!cleanFanfics.titles.some(t => t.source_id.startsWith('mediaminer:')));
 });
 
 test('acessos recorrentes são anonimizados e alimentam os sinais de priorização', async () => {
@@ -346,6 +742,22 @@ test('busca ao vivo usa prioridades por acesso e atualiza obras recorrentes', as
     assert.equal(data.works[0].provider, 'AniList');
     assert.ok(data.priority && Number.isInteger(data.updated));
     assert.ok(db.prepare("SELECT id FROM work_accesses WHERE kind = 'search' AND query = 'manhwa' LIMIT 1").get());
+
+    // `sources` restringe a consulta a uma fonte específica e valida nomes inválidos
+    const sourceSearch = await request('/api/search?q=Naruto&limit=2&type=Fanfic&sources=squidgeworld&adult=0');
+    assert.equal(sourceSearch.status, 200);
+    assert.deepEqual(seenArgs.sources, ['squidgeworld']);
+    assert.equal(seenArgs.includeAdult, false);
+    assert.equal(seenArgs.adultOnly, false);
+
+    const mediaSearch = await request('/api/search?q=Naruto&limit=2&type=Fanfic&sources=mediaminer');
+    assert.equal(mediaSearch.status, 200);
+    assert.deepEqual(seenArgs.sources, ['mediaminer']);
+    assert.equal(seenArgs.includeAdult, true);
+
+    const invalidSource = await request('/api/search?q=Naruto&sources=invalida');
+    assert.equal(invalidSource.status, 400);
+    assert.match((await invalidSource.json()).error, /Fonte inválida/);
 
     const invalid = await request('/api/search?q=Manhwa&type=Invalido');
     assert.equal(invalid.status, 400);

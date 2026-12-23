@@ -209,6 +209,14 @@ function parseTypeList(raw) {
   return { types, invalid };
 }
 
+function parseSourceList(raw) {
+  const list = [].concat(raw || []).flatMap(value => String(value).split(','))
+    .map(value => value.trim().toLowerCase()).filter(Boolean);
+  const sources = [...new Set(list.filter(source => catalog.ALL_SOURCES.includes(source)))];
+  const invalid = list.filter(source => !catalog.ALL_SOURCES.includes(source));
+  return { sources, invalid };
+}
+
 function rateLimit({ windowMs = 5 * 60 * 1000, max = 60 } = {}) {
   const hits = new Map();
   if (!runtime.isWorker()) {
@@ -476,7 +484,7 @@ app.get('/book/:slug', wrap(async (req, res) => {
     return res.status(404).render('error', { title: 'Obra não encontrada', message: 'Esta obra não existe ou foi removida.' });
   }
 
-  if (!novel.description && /^(gutenberg|openlibrary|anilist|mangadex|wattpad):/.test(String(novel.source_id || ''))) {
+  if (!novel.description && /^(gutenberg|openlibrary|anilist|mangadex|wattpad|squidgeworld|portkey|mediaminer):/.test(String(novel.source_id || ''))) {
     try {
       const details = await catalog.getWorkDetails(novel.source_id);
       if (details.ok && details.description) {
@@ -1263,17 +1271,22 @@ app.get('/api/search', catalogRateLimit, wrap(async (req, res) => {
   if (invalid.length) {
     return res.status(400).json({ error: `Tipo inválido: ${invalid.join(', ')}. Tipos aceitos: ${WORK_TYPES.join(', ')}.` });
   }
+  const { sources, invalid: invalidSources } = parseSourceList(req.query.sources || req.query.source);
+  if (invalidSources.length) {
+    return res.status(400).json({ error: `Fonte inválida: ${invalidSources.join(', ')}. Fontes aceitas: ${catalog.ALL_SOURCES.join(', ')}.` });
+  }
   const adultParam = String(req.query.adult ?? '').toLowerCase();
   const includeParam = String(req.query.include_adult ?? '').toLowerCase();
   const adultOnly = ['1', 'true', 'only'].includes(String(req.query.adult_only ?? '').toLowerCase()) || adultParam === 'only';
   const includeAdult = !(['0', 'false', 'exclude', 'no'].includes(adultParam) || ['0', 'false', 'no'].includes(includeParam));
   access.recordSearch({ query: q, userKey: access.userKeyFor(req) });
-  const r = await discovery.searchCatalog({ query: q, limit, types, includeAdult, adultOnly });
-  if (!r.ok) return res.status(502).json({ error: 'A fonte bibliográfica está temporariamente indisponível.', provider: r.provider });
+  const r = await discovery.searchCatalog({ query: q, limit, types, includeAdult, adultOnly, sources });
+  if (!r.ok) return res.status(502).json({ error: 'A fonte bibliográfica está temporariamente indisponível.', provider: r.provider, errors: r.errors || [] });
   res.json({
     query: q,
     provider: r.provider,
     providers: r.providers || [],
+    errors: r.errors || [],
     verified: true,
     count: r.works.length,
     total: r.total,
@@ -1320,7 +1333,7 @@ app.post('/admin/integration-check', requireRole('admin'), wrap(async (req, res)
     title: `Diagnóstico da integração — ${site.name}`,
     q: INTEGRATION_MESSAGE,
     results: null,
-    diagnostic: usingCatalog ? 'Método HTTP: APIs públicas sem chave — GET https://gutendex.com/books, GET https://openlibrary.org/search.json, POST https://graphql.anilist.co, GET https://api.mangadex.org/manga e GET https://www.wattpad.com/api/v3/stories\n\nAutenticação: não exige chave.\n\nRetorno: títulos, autores, sinopses, tipos (Novel, Light Novel, Web Novel, Original, Manga, Manhwa, Manhua, Fanfic, Comic) e sinal de +18. Cada item mantém source_id=<fonte>:<id> e link oficial para verificação.' : (r.ok ? r.text : null),
+    diagnostic: usingCatalog ? 'Método HTTP: APIs e páginas públicas sem chave — GET https://gutendex.com/books, GET https://openlibrary.org/search.json, POST https://graphql.anilist.co, GET https://api.mangadex.org/manga, GET https://www.wattpad.com/api/v3/stories, páginas públicas de tags em https://squidgeworld.org/tags/<tag>/works (metadados; respeita robots.txt), busca HTML em https://portkey-archive.org/search + metadados em https://portkey-archive.org/api/v1/story/<id>/meta/ e busca HTML em https://www.mediaminer.org/fanfic/src.php (somente cards/metadados)\n\nAutenticação: não exige chave.\n\nRetorno: títulos, autores, sinopses, tipos (Novel, Light Novel, Web Novel, Original, Manga, Manhwa, Manhua, Fanfic, Comic), gêneros e sinal de +18. Cada item mantém source_id=<fonte>:<id> e link oficial para verificação.' : (r.ok ? r.text : null),
     provider: usingCatalog ? catalog.PROVIDER_NAME : (r.model || null),
     error: usingCatalog || r.ok ? null : r.text,
   });

@@ -1,6 +1,6 @@
 # Evil Novel
 
-Plataforma SSR para descobrir, catalogar e ler obras reais com **títulos, autores, sinopses e links de fontes verificáveis**. O catálogo reúne **Gutendex/Project Gutenberg, Open Library, AniList, MangaDex e Wattpad** — sem chave de API e sem inventar obras por IA.
+Plataforma SSR para descobrir, catalogar e ler obras reais com **títulos, autores, sinopses e links de fontes verificáveis**. O catálogo reúne **Gutendex/Project Gutenberg, Open Library, AniList, MangaDex, Wattpad, SquidgeWorld Archive, Portkey Archive e MediaMiner** — sem chave de API e sem inventar obras por IA.
 
 ## Destaques
 
@@ -23,9 +23,16 @@ Plataforma SSR para descobrir, catalogar e ler obras reais com **títulos, autor
 | AniList (GraphQL) | Mangás, manhwas, manhuas e light novels | Metadados + link oficial |
 | MangaDex | Quadrinhos, mangás e obras seriadas | Metadados + link oficial |
 | Wattpad | Web novels, originais e fanfics | Metadados + link oficial |
+| SquidgeWorld Archive | Fanfics multi-fandom de todas as mídias: anime/mangá, livros, quadrinhos, games, filmes/TV, podcasts, música, mitologia, teatro e originais | Metadados + link oficial (somente páginas públicas de tags; nunca baixamos texto de capítulos) |
+| Portkey Archive | Arquivo underground de fanfics antigas (nicho Harry Potter, 2002–2016) | Metadados + link oficial (`/search` HTML e API JSON `/meta/`; +18 por `NC17`) |
+| MediaMiner | Arquivo underground multi-fandom (anime/mangá, livros, filmes/TV, games, música, originais e crossovers) | Metadados dos cards de busca HTML + link oficial (sem baixar capítulos) |
 
-- Obras de fontes externas (AniList, MangaDex, Wattpad e Open Library) entram como **ficha de catálogo**: o app exibe apenas metadados públicos, a capa carregada da CDN oficial (quando disponível) e o botão para a fonte oficial, sem copiar texto ou arquivos de capa protegidos.
-- A sinalização `is_adult` vem dos próprios metadados das fontes (por exemplo `isAdult` no AniList, `contentRating` no MangaDex e `mature`/tags no Wattpad) e é exibida como informação — não há bloqueio de idade.
+- Obras de fontes externas (AniList, MangaDex, Wattpad, SquidgeWorld Archive, Portkey Archive, MediaMiner e Open Library) entram como **ficha de catálogo**: o app exibe apenas metadados públicos, a capa carregada da CDN oficial (quando disponível) e o botão para a fonte oficial, sem copiar texto ou arquivos de capa protegidos.
+- O SquidgeWorld Archive é consultado apenas por páginas públicas de tags (`/tags/<tag>/works`), permitidas pelo `robots.txt`; as rotas bloqueadas (`/works?`, `/works/search?`, `/tags/search?` etc.) e o texto das obras nunca são acessados. A descoberta cobre tags canônicas de várias mídias, com apelidos para buscas comuns e filtro `Explicit` → +18.
+- O Portkey Archive é consultado pela busca HTML pública e pela API de metadados (`/api/v1/story/<id>/meta/`); a página de texto da obra (`/api/v1/story/<id>/`) não é baixada.
+- O MediaMiner é consultado somente pela busca HTML pública (`/fanfic/src.php`), cujo `robots.txt` é aberto (`User-agent: *` sem bloqueios); o adaptador lê apenas os cards de resultado (título, autor, fandom, gêneros, rating, resumo e contadores) e nunca requisita páginas de leitura/capítulos.
+- **Limitação do SquidgeWorld no Cloudflare Workers:** o SquidgeWorld responde com desafio anti-bot Anubis a partir da rede do Cloudflare. O adaptador detecta a página de desafio, não tenta contorná-la, interrompe temporariamente as consultas à fonte (circuit breaker curto) e retorna erro claro; a fonte continua funcionando localmente/self-host e a descoberta segue coberta pelas demais fontes, incluindo o MediaMiner.
+- A sinalização `is_adult` vem dos próprios metadados das fontes (por exemplo `isAdult` no AniList, `contentRating` no MangaDex, `mature`/tags no Wattpad, rating `Explicit` no SquidgeWorld, `NC17` no Portkey e rating `X` no MediaMiner) e é exibida como informação — não há bloqueio de idade.
 - O ranking combina prioridade por obras/tipos/gêneros recorrentes, frescor (`source_updated_at`) e popularidade da fonte, com cache curto e tolerância a falha parcial quando uma das fontes não responde.
 
 ## Acessos recorrentes e priorização
@@ -36,7 +43,7 @@ O módulo `lib/access-signals.js` registra acessos que alimentam a descoberta e 
 - O identificador do usuário é anonimizado: `u:<id>` para contas autenticadas ou `a:<hash>` (SHA-256 truncado) para visitantes — **nenhum IP bruto é armazenado**.
 - Deduplicação: 15 minutos por obra/tipo/usuário e 2 minutos por termo de busca/usuário. Os dados ficam retidos por até 120 dias e os sinais agregados consideram os últimos 45 dias.
 - Obra recorrente = 2+ acessos ou 2+ usuários distintos; termo recorrente = 2+ buscas. O score prioriza usuários distintos e dias distintos.
-- O ciclo de sincronização (12 horas) e a API de busca atualizam primeiro as obras recorrentes na fonte oficial (`refreshRecurringWorks`) e descobrem novidades usando os termos, gêneros e tipos mais recorrentes.
+- O ciclo de sincronização (12 horas) e a API de busca atualizam primeiro as obras recorrentes na fonte oficial (`refreshRecurringWorks`) e descobrem novidades usando os termos, gêneros e tipos mais recorrentes, com passes específicos para fanfics multi-fandom/multi-mídia do SquidgeWorld Archive, para o arquivo nichado Portkey Archive, para o arquivo multi-fandom MediaMiner e para obras +18.
 - Na versão estática, os mesmos sinais ficam somente no `localStorage` do navegador (`evilnovel_access_v1`), sem envio a servidores.
 
 ## Rodar localmente
@@ -112,7 +119,7 @@ npm run preview:static   # pré-visualiza em http://127.0.0.1:4173/evil-novel/
 |---|---|
 | `GET /api/health` | Health check com provedor, fontes e tipos disponíveis |
 | `GET /api/titles?q=&type=&types=&adult=&sort=&limit=24` | Lista obras já importadas, com autor, tipo, selo +18 e fonte |
-| `GET /api/search?q=Jane+Austen&type=&types=&adult=&adult_only=&limit=6` | Consulta as fontes em tempo real, priorizando obras e tipos recorrentes |
+| `GET /api/search?q=Jane+Austen&type=&types=&adult=&adult_only=&sources=&limit=6` | Consulta as fontes em tempo real, priorizando obras e tipos recorrentes; `sources` restringe a fontes específicas (`gutendex`, `openlibrary`, `anilist`, `mangadex`, `wattpad`, `squidgeworld`, `portkey`, `mediaminer`) |
 
 A busca humana em `/search?keyword=...&discover=1` também importa os resultados para o catálogo. Consultas externas possuem cache curto e rate limit por IP. A chave de provedores opcionais nunca é enviada ao navegador.
 
@@ -187,12 +194,12 @@ scripts/build-static.js    gera o site estático em dist/
 scripts/split-text.js      divisão dos textos do Gutenberg em capítulos
 static-src/                JS e CSS complementares da versão estática
 .github/workflows/pages.yml  build e deploy no GitHub Pages
-tests/                     testes locais e teste externo opt-in
+tests/                     testes locais, fixtures HTML reais e teste externo opt-in
 render.yaml                Blueprint do Render
 ```
 
 ## Privacidade e licenças
 
-Metadados pertencem aos provedores de origem. Textos do Project Gutenberg são oferecidos sob os termos da própria fonte e sua disponibilidade de domínio público pode variar por jurisdição. O site não baixa textos de obras modernas da Open Library nem de fontes externas; para essas, apresenta apenas metadados e link oficial. Obras sinalizadas +18 são destinadas somente a maiores de 18 anos na fonte de origem.
+Metadados pertencem aos provedores de origem. Textos do Project Gutenberg são oferecidos sob os termos da própria fonte e sua disponibilidade de domínio público pode variar por jurisdição. O site não baixa textos de obras modernas da Open Library nem de fontes externas (incluindo os capítulos das fanfics do SquidgeWorld Archive, do Portkey Archive e do MediaMiner); para essas, apresenta apenas metadados e link oficial. A descoberta no SquidgeWorld respeita o `robots.txt` e se limita a páginas públicas de tags; a do MediaMiner lê somente cards da busca HTML pública. Obras sinalizadas +18 são destinadas somente a maiores de 18 anos na fonte de origem.
 
 Código sob licença MIT. Veja [LICENSE](LICENSE).

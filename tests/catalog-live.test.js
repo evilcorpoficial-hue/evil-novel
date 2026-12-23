@@ -24,17 +24,83 @@ test('fonte externa devolve título, autor e URL real verificáveis', { timeout:
   assert.ok(work.title.length > 2);
   assert.ok(work.author.length > 2);
   assert.equal(work.verified, true);
-  assert.match(work.source_id, /^(gutenberg|openlibrary|anilist|mangadex|wattpad):/);
+  assert.match(work.source_id, /^(gutenberg|openlibrary|anilist|mangadex|wattpad|squidgeworld|portkey|mediaminer):/);
   const domainsBySource = {
     gutenberg: /^https:\/\/(www\.)?gutenberg\.org\//,
     openlibrary: /^https:\/\/(www\.)?openlibrary\.org\//,
     anilist: /^https:\/\/anilist\.co\//,
     mangadex: /^https:\/\/mangadex\.org\//,
     wattpad: /^https:\/\/(www\.)?wattpad\.com\//,
+    squidgeworld: /^https:\/\/squidgeworld\.org\/works\/\d+$/,
+    portkey: /^https:\/\/portkey-archive\.org\/story\/\d+\/$/,
+    mediaminer: /^https:\/\/www\.mediaminer\.org\/fanfic\/s\/.+\/\d+$/,
   };
   const sourcePrefix = work.source_id.split(':')[0];
   assert.match(work.source_url, domainsBySource[sourcePrefix]);
   console.log(`Fonte usada no teste: ${result.provider}; título: ${work.title}; autor: ${work.author}`);
+});
+
+test('fontes underground (SquidgeWorld e Portkey) devolvem metadados verificáveis', { timeout: 90000 }, async (t) => {
+  if (process.env.LIVE_API_TESTS !== '1') {
+    t.skip('Defina LIVE_API_TESTS=1 para executar a verificação externa.');
+    return;
+  }
+  const result = await catalog.searchWorks({ query: 'Naruto', types: ['Fanfic'], sources: ['squidgeworld'], limit: 4 });
+  assert.equal(result.ok, true, result.error);
+  assert.ok(result.works.length > 0, 'SquidgeWorld Archive não retornou obras');
+  assert.ok(result.providers.includes('SquidgeWorld Archive'));
+  for (const work of result.works) {
+    assert.equal(work.verified, true);
+    assert.equal(work.type, 'Fanfic');
+    assert.equal(work.provider, 'SquidgeWorld Archive');
+    assert.match(work.source_id, /^squidgeworld:\d+$/);
+    assert.match(work.source_url, /^https:\/\/squidgeworld\.org\/works\/\d+$/);
+  }
+  const adult = await catalog.searchWorks({ query: 'Naruto', types: ['Fanfic'], sources: ['squidgeworld'], adultOnly: true, limit: 4 });
+  assert.equal(adult.ok, true, adult.error);
+  assert.ok(adult.works.length > 0, 'SquidgeWorld Archive não retornou obras +18');
+  assert.ok(adult.works.every(work => work.is_adult === true));
+
+  const meta = await catalog.getWorkDetails('portkey:9168');
+  assert.equal(meta.ok, true);
+  assert.ok(meta.work && meta.work.title.length > 2);
+  assert.equal(meta.work.source_id, 'portkey:9168');
+  assert.equal(meta.work.provider, 'Portkey Archive');
+  assert.match(meta.work.source_url, /^https:\/\/portkey-archive\.org\/story\/9168\/$/);
+  console.log(`Fontes underground validadas: ${result.works.length} fanfics SquidgeWorld + Portkey "${meta.work.title}".`);
+});
+
+test('MediaMiner devolve metadados verificáveis de fanfics multi-fandom e respeita +18', { timeout: 90000 }, async (t) => {
+  if (process.env.LIVE_API_TESTS !== '1') {
+    t.skip('Defina LIVE_API_TESTS=1 para executar a verificação externa.');
+    return;
+  }
+  const result = await catalog.searchWorks({ query: 'Naruto', types: ['Fanfic'], sources: ['mediaminer'], limit: 4 });
+  assert.equal(result.ok, true, result.error);
+  assert.ok(result.works.length > 0, 'MediaMiner não retornou obras');
+  assert.ok(result.providers.includes('MediaMiner'));
+  for (const work of result.works) {
+    assert.equal(work.verified, true);
+    assert.equal(work.type, 'Fanfic');
+    assert.equal(work.provider, 'MediaMiner');
+    assert.match(work.source_id, /^mediaminer:\d+$/);
+    assert.match(work.source_url, /^https:\/\/www\.mediaminer\.org\/fanfic\/s\/.+\/\d+$/);
+  }
+  const clean = await catalog.searchWorks({
+    query: 'Naruto', types: ['Fanfic'], sources: ['mediaminer'], includeAdult: false, limit: 4,
+  });
+  assert.equal(clean.ok, true, clean.error);
+  assert.ok(clean.works.length > 0, 'MediaMiner não retornou obras livres');
+  assert.ok(clean.works.every(work => work.is_adult === false));
+
+  const adult = await catalog.searchWorks({
+    query: 'Harry', types: ['Fanfic'], sources: ['mediaminer'], adultOnly: true, limit: 4,
+  });
+  assert.equal(adult.ok, true, adult.error);
+  assert.ok(adult.works.length > 0, 'MediaMiner não retornou obras +18');
+  assert.ok(adult.works.every(work => work.is_adult === true));
+  assert.ok(adult.works.every(work => work.genres.includes('Adulto (+18)')));
+  console.log(`MediaMiner validado: ${result.works.length} obras livres + ${adult.works.length} obras +18.`);
 });
 
 test('texto público real é carregado e dividido sem gerar conteúdo', { timeout: 70000 }, async (t) => {

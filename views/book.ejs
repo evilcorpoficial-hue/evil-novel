@@ -2,7 +2,7 @@
   const shareUrl = '/book/' + novel.slug;
   const canLoadPublicText = String(novel.source_id || '').startsWith('gutenberg:');
   const sourcePrefix = String(novel.source_id || '').split(':')[0];
-  const sourceNames = { gutenberg: 'Project Gutenberg', openlibrary: 'Open Library', anilist: 'AniList', mangadex: 'MangaDex', wattpad: 'Wattpad' };
+  const sourceNames = { gutenberg: 'Project Gutenberg', openlibrary: 'Open Library', anilist: 'AniList', mangadex: 'MangaDex', wattpad: 'Wattpad', squidgeworld: 'SquidgeWorld Archive', portkey: 'Portkey Archive', mediaminer: 'MediaMiner' };
   const sourceName = sourceNames[sourcePrefix] || (novel.provider ? String(novel.provider) : 'Fonte oficial');
   const safeSourceUrl = helpers.safeUrl(novel.source_url);
   const typeLabel = ({ Manga: 'Mangá', Comic: 'Quadrinho', Novel: 'Livro / Novel' })[novel.type] || novel.type;
