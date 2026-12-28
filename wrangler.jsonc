@@ -20,7 +20,7 @@
     { "tag": "v1", "new_sqlite_classes": ["AppDO"] }
   ],
   "triggers": {
-    "crons": ["0 */12 * * *"]
+    "crons": ["0 9 * * *"]
   },
   "vars": {
     "SITE_NAME": "Evil Novel",

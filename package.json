@@ -1,7 +1,7 @@
 {
   "name": "evil-novel",
   "version": "0.1.0",
-  "description": "Catálogo multi-fonte e leitor de obras reais com dados verificáveis (Gutendex, Open Library, AniList, MangaDex, Wattpad, SquidgeWorld Archive, Portkey Archive e MediaMiner).",
+  "description": "Catálogo multi-fonte e leitor de obras reais com dados verificáveis (Gutendex, Open Library, AniList, MangaDex, Wattpad, SquidgeWorld Archive, Portkey Archive, MediaMiner e NovelPing).",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

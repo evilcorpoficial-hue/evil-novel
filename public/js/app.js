@@ -147,7 +147,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ novelId: Number(btn.dataset.novelId) }),
       });
-      if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return; }
+      if (res.status === 401) { showToast('Conta é opcional: entre apenas para salvar favoritos. A leitura continua livre.'); return; }
       const data = await res.json();
       btn.dataset.bookmarked = data.bookmarked ? '1' : '0';
       btn.classList.toggle('btn-success', data.bookmarked);
@@ -173,7 +173,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ novelId, value }),
           });
-          if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return; }
+          if (res.status === 401) { showToast('Conta é opcional: entre apenas para avaliar obras.'); return; }
           const s = await res.json();
           setFill(s.ratingAvg);
           if (text) text.innerHTML = `<strong>${s.ratingAvg || '—'}</strong>/10 · ${s.ratingCount} avaliações`;
@@ -265,7 +265,7 @@
       if (like) {
         const comment = like.closest('[data-comment-id]');
         const res = await fetch(`/ajax/comments/${comment.dataset.commentId}/like`, { method: 'POST' });
-        if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return; }
+        if (res.status === 401) { showToast('Conta é opcional: entre apenas para curtir comentários.'); return; }
         const data = await res.json();
         like.dataset.liked = data.liked ? '1' : '0';
         like.style.color = data.liked ? 'var(--primary)' : '';
@@ -495,7 +495,12 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ novelId: Number(dlBtn.dataset.novelId) }),
         });
-        if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return; }
+        if (res.status === 401) {
+          showToast('Conta é opcional: entre apenas para guardar uma cópia privada. A leitura pública continua sem cadastro.');
+          dlBtn.disabled = false;
+          if (label) label.textContent = '⬇ Baixar para leitura hospedada';
+          return;
+        }
         const data = await res.json();
         if (!data.ok) { alert(data.error || 'Falha ao hospedar.'); dlBtn.disabled = false; if (label) label.textContent = '⬇ Baixar para leitura hospedada'; return; }
         location.reload();

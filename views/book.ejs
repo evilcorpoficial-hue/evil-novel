@@ -2,10 +2,11 @@
   const shareUrl = '/book/' + novel.slug;
   const canLoadPublicText = String(novel.source_id || '').startsWith('gutenberg:');
   const sourcePrefix = String(novel.source_id || '').split(':')[0];
-  const sourceNames = { gutenberg: 'Project Gutenberg', openlibrary: 'Open Library', anilist: 'AniList', mangadex: 'MangaDex', wattpad: 'Wattpad', squidgeworld: 'SquidgeWorld Archive', portkey: 'Portkey Archive', mediaminer: 'MediaMiner' };
+  const sourceNames = { gutenberg: 'Project Gutenberg', openlibrary: 'Open Library', anilist: 'AniList', mangadex: 'MangaDex', wattpad: 'Wattpad', squidgeworld: 'SquidgeWorld Archive', portkey: 'Portkey Archive', mediaminer: 'MediaMiner', novelping: 'NovelPing' };
   const sourceName = sourceNames[sourcePrefix] || (novel.provider ? String(novel.provider) : 'Fonte oficial');
   const safeSourceUrl = helpers.safeUrl(novel.source_url);
   const typeLabel = ({ Manga: 'Mangá', Comic: 'Quadrinho', Novel: 'Livro / Novel' })[novel.type] || novel.type;
+  const metadataOnlySource = sourcePrefix && sourcePrefix !== 'gutenberg' && !stats.chapterCount && Boolean(safeSourceUrl);
 %>
 <div class="container page">
   <% if (!novel.published) { %><div class="preview-banner"><strong>Pré-visualização</strong> — esta obra está oculta e só é visível para você e para a administração.</div><% } %>
@@ -27,7 +28,7 @@
         <li class="genre-row"><span class="meta-label">Gêneros:</span><% genres.forEach(g => { %><a class="genre-tag" href="/genres/<%= g.slug %>"><%= g.name %></a><% }) %></li>
         <li><span class="meta-label">Status:</span><span class="status-chip status-<%= novel.status.toLowerCase() %>"><%= novel.status === 'Completed' ? 'Completa' : novel.status %></span></li>
         <li><span class="meta-label">Formato:</span><%= typeLabel %></li>
-        <li><span class="meta-label">Capítulos:</span><%= helpers.fmt(stats.chapterCount) %></li>
+        <li><span class="meta-label">Capítulos:</span><% if (stats.chapterCount) { %><%= helpers.fmt(stats.chapterCount) %><% } else if (metadataOnlySource) { %><span>na fonte oficial</span><% } else { %>0<% } %></li>
         <li><span class="meta-label">Idioma:</span><%= String(novel.language || '—').toUpperCase() %></li>
         <% if (safeSourceUrl) { %><li><span class="meta-label">Fonte:</span><a href="<%= safeSourceUrl %>" target="_blank" rel="noopener noreferrer"><%= sourceName %> ↗</a></li><% } %>
       </ul>
@@ -38,9 +39,9 @@
       </div>
       <div class="hosting-panel" data-hosting-panel>
         <% if (!stats.chapterCount) { %>
-          <p class="hosting-note"><%= canLoadPublicText ? 'O texto em domínio público será carregado da fonte oficial quando você abrir “Preparar leitura”.' : safeSourceUrl ? 'Esta obra é um catálogo de metadados verificados: leia o conteúdo completo na fonte oficial.' : 'Esta obra ainda não tem capítulos publicados.' %></p>
+          <p class="hosting-note"><%= canLoadPublicText ? 'Leitura pública e sem cadastro: o texto em domínio público será carregado do Project Gutenberg quando você abrir “Preparar leitura”.' : safeSourceUrl ? 'Esta obra é um catálogo de metadados verificados. O texto completo está disponível apenas na fonte oficial e não é copiado nem redistribuído aqui — o botão abre diretamente a página da obra na fonte, sem intermediários.' : 'Esta obra ainda não tem capítulos publicados.' %></p>
         <% } else if (!user) { %>
-          <p class="hosting-note"><a href="/login?next=<%= encodeURIComponent('/book/' + novel.slug) %>">Entre</a> para manter uma cópia privada dos capítulos enquanto lê. Ela só é removida quando você concluir manualmente.</p>
+          <p class="hosting-note">Leitura pública e sem cadastro — abra qualquer capítulo publicado sem criar conta. Guardar uma cópia privada no servidor é opcional: <a href="/login?next=<%= encodeURIComponent('/book/' + novel.slug) %>">entre na sua conta</a> apenas se quiser ativar esse recurso.</p>
         <% } else if (myDownload) { %>
           <p class="hosting-note hosting-note--active"><strong>Cópia privada disponível</strong> — <%= myDownload.files %> capítulos hospedados para você.</p>
           <button class="btn btn-sm btn-danger" data-finish-download data-novel-id="<%= novel.id %>">Concluir e liberar espaço</button>
@@ -54,7 +55,7 @@
   </div>
   <section class="book-desc"><h2>Sinopse</h2><div class="desc-text" data-desc><%= novel.description || 'A fonte não forneceu uma sinopse para esta obra. Consulte a ficha oficial para mais informações.' %></div></section>
   <% if (stats.chapterCount) { %>
-    <section class="book-chapters"><div class="section-head"><div><span class="section-kicker">LEIA ONLINE</span><h2>Capítulos <small>(<%= helpers.fmt(stats.chapterCount) %>)</small></h2></div><button class="btn btn-xs btn-outline" data-archive-toggle data-novel-slug="<%= novel.slug %>" data-order="desc">Mostrar lista completa</button></div><ul class="archive-list"><% firstChapters.forEach(c => { %><li><a href="/book/<%= novel.slug %>/chapter-<%= c.number %>"><span class="archive-bullet" aria-hidden="true"></span><span class="archive-text">Capítulo <%= c.number %>: <%= c.title %></span></a></li><% }) %></ul><div data-archive-container hidden></div></section>
+    <section class="book-chapters"><div class="section-head"><div><span class="section-kicker">LEIA ONLINE · SEM CADASTRO</span><h2>Capítulos <small>(<%= helpers.fmt(stats.chapterCount) %>)</small></h2></div><button class="btn btn-xs btn-outline" data-archive-toggle data-novel-slug="<%= novel.slug %>" data-order="desc">Mostrar lista completa</button></div><ul class="archive-list"><% firstChapters.forEach(c => { %><li><a href="/book/<%= novel.slug %>/chapter-<%= c.number %>"><span class="archive-bullet" aria-hidden="true"></span><span class="archive-text">Capítulo <%= c.number %>: <%= c.title %></span></a></li><% }) %></ul><div data-archive-container hidden></div></section>
   <% } %>
   <% if (byAuthor.length) { %><section class="related"><h2>Outras obras de <%= novel.author_name %></h2><%- include('partials/card-grid', { novels: byAuthor, showRank: false }) %></section><% } %>
   <% if (related.length) { %><section class="related"><h2>Você também pode gostar</h2><%- include('partials/card-grid', { novels: related, showRank: false }) %></section><% } %>

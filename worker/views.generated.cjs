@@ -123,7 +123,7 @@ helpers = __locals.helpers,
     ;  } 
     ; __append("\n    <div class=\"sync-panel\">\n      <div class=\"sync-item\"><span>Última execução</span><strong>")
     ; __append(escapeFn( sync.last_run || 'nunca' ))
-    ; __append("</strong></div>\n      <div class=\"sync-item\"><span>Próxima (12h)</span><strong>")
+    ; __append("</strong></div>\n      <div class=\"sync-item\"><span>Próxima (diária, 06:00 São Paulo)</span><strong>")
     ; __append(escapeFn( sync.next_run ? new Date(sync.next_run).toLocaleString('pt-BR') : '—' ))
     ; __append("</strong></div>\n      <div class=\"sync-item\"><span>Status</span><strong class=\"")
     ; __append(escapeFn( sync.last_status === 'ok' ? 'status-ok' : 'status-bad' ))
@@ -204,7 +204,7 @@ helpers = __locals.helpers,
     ;  } 
     ; __append("\n  </section>\n\n  <section class=\"admin-section\">\n    <h2>Log de descoberta <small>(data/logs/discovery.log — últimas 30 entradas)</small></h2>\n    ")
     ;  if (!logs.length) { 
-    ; __append("\n      <p class=\"empty-note\">Nenhum registro ainda. O sincronizador roda na inicialização e a cada 12h.</p>\n    ")
+    ; __append("\n      <p class=\"empty-note\">Nenhum registro ainda. O sincronizador roda na inicialização e todos os dias às 06:00 (horário de São Paulo).</p>\n    ")
     ;  } else { 
     ; __append("\n      <div class=\"log-list\">\n        ")
     ;  logs.forEach(l => { 
@@ -405,7 +405,7 @@ diagnostic = __locals.diagnostic,
     ;  } 
     ; __append("\n            </div>\n          ")
     ;  }) 
-    ; __append("\n        </div>\n        <p class=\"result-count\">Estes resultados são apenas diagnóstico — nada foi importado. O catálogo é abastecido pelo ciclo de 12h ou por “Sincronizar agora”.</p>\n      ")
+    ; __append("\n        </div>\n        <p class=\"result-count\">Estes resultados são apenas diagnóstico — nada foi importado. O catálogo é abastecido pela atualização diária (06:00, horário de São Paulo) ou por “Sincronizar agora”.</p>\n      ")
     ;  } 
     ; __append("\n    </section>\n  ")
     ;  } 
@@ -521,6 +521,7 @@ novel = __locals.novel,
   squidgeworld = __locals.squidgeworld,
   portkey = __locals.portkey,
   mediaminer = __locals.mediaminer,
+  novelping = __locals.novelping,
   provider = __locals.provider,
   helpers = __locals.helpers,
   safeUrl = __locals.safeUrl,
@@ -529,6 +530,8 @@ novel = __locals.novel,
   Comic = __locals.Comic,
   Novel = __locals.Novel,
   type = __locals.type,
+  stats = __locals.stats,
+  chapterCount = __locals.chapterCount,
   published = __locals.published,
   genres = __locals.genres,
   slice = __locals.slice,
@@ -543,7 +546,6 @@ novel = __locals.novel,
   alt_title = __locals.alt_title,
   id = __locals.id,
   myRating = __locals.myRating,
-  stats = __locals.stats,
   ratingAvg = __locals.ratingAvg,
   user = __locals.user,
   i = __locals.i,
@@ -554,7 +556,6 @@ novel = __locals.novel,
   artist = __locals.artist,
   status = __locals.status,
   toLowerCase = __locals.toLowerCase,
-  chapterCount = __locals.chapterCount,
   language = __locals.language,
   toUpperCase = __locals.toUpperCase,
   first = __locals.first,
@@ -578,10 +579,11 @@ novel = __locals.novel,
   const shareUrl = '/book/' + novel.slug;
   const canLoadPublicText = String(novel.source_id || '').startsWith('gutenberg:');
   const sourcePrefix = String(novel.source_id || '').split(':')[0];
-  const sourceNames = { gutenberg: 'Project Gutenberg', openlibrary: 'Open Library', anilist: 'AniList', mangadex: 'MangaDex', wattpad: 'Wattpad', squidgeworld: 'SquidgeWorld Archive', portkey: 'Portkey Archive', mediaminer: 'MediaMiner' };
+  const sourceNames = { gutenberg: 'Project Gutenberg', openlibrary: 'Open Library', anilist: 'AniList', mangadex: 'MangaDex', wattpad: 'Wattpad', squidgeworld: 'SquidgeWorld Archive', portkey: 'Portkey Archive', mediaminer: 'MediaMiner', novelping: 'NovelPing' };
   const sourceName = sourceNames[sourcePrefix] || (novel.provider ? String(novel.provider) : 'Fonte oficial');
   const safeSourceUrl = helpers.safeUrl(novel.source_url);
   const typeLabel = ({ Manga: 'Mangá', Comic: 'Quadrinho', Novel: 'Livro / Novel' })[novel.type] || novel.type;
+  const metadataOnlySource = sourcePrefix && sourcePrefix !== 'gutenberg' && !stats.chapterCount && Boolean(safeSourceUrl);
 
     ; __append("\n<div class=\"container page\">\n  ")
     ;  if (!novel.published) { 
@@ -669,7 +671,13 @@ novel = __locals.novel,
     ; __append("</span></li>\n        <li><span class=\"meta-label\">Formato:</span>")
     ; __append(escapeFn( typeLabel ))
     ; __append("</li>\n        <li><span class=\"meta-label\">Capítulos:</span>")
+    ;  if (stats.chapterCount) { 
     ; __append(escapeFn( helpers.fmt(stats.chapterCount) ))
+    ;  } else if (metadataOnlySource) { 
+    ; __append("<span>na fonte oficial</span>")
+    ;  } else { 
+    ; __append("0")
+    ;  } 
     ; __append("</li>\n        <li><span class=\"meta-label\">Idioma:</span>")
     ; __append(escapeFn( String(novel.language || '—').toUpperCase() ))
     ; __append("</li>\n        ")
@@ -715,12 +723,12 @@ novel = __locals.novel,
     ; __append("</span></button>\n      </div>\n      <div class=\"hosting-panel\" data-hosting-panel>\n        ")
     ;  if (!stats.chapterCount) { 
     ; __append("\n          <p class=\"hosting-note\">")
-    ; __append(escapeFn( canLoadPublicText ? 'O texto em domínio público será carregado da fonte oficial quando você abrir “Preparar leitura”.' : safeSourceUrl ? 'Esta obra é um catálogo de metadados verificados: leia o conteúdo completo na fonte oficial.' : 'Esta obra ainda não tem capítulos publicados.' ))
+    ; __append(escapeFn( canLoadPublicText ? 'Leitura pública e sem cadastro: o texto em domínio público será carregado do Project Gutenberg quando você abrir “Preparar leitura”.' : safeSourceUrl ? 'Esta obra é um catálogo de metadados verificados. O texto completo está disponível apenas na fonte oficial e não é copiado nem redistribuído aqui — o botão abre diretamente a página da obra na fonte, sem intermediários.' : 'Esta obra ainda não tem capítulos publicados.' ))
     ; __append("</p>\n        ")
     ;  } else if (!user) { 
-    ; __append("\n          <p class=\"hosting-note\"><a href=\"/login?next=")
+    ; __append("\n          <p class=\"hosting-note\">Leitura pública e sem cadastro — abra qualquer capítulo publicado sem criar conta. Guardar uma cópia privada no servidor é opcional: <a href=\"/login?next=")
     ; __append(escapeFn( encodeURIComponent('/book/' + novel.slug) ))
-    ; __append("\">Entre</a> para manter uma cópia privada dos capítulos enquanto lê. Ela só é removida quando você concluir manualmente.</p>\n        ")
+    ; __append("\">entre na sua conta</a> apenas se quiser ativar esse recurso.</p>\n        ")
     ;  } else if (myDownload) { 
     ; __append("\n          <p class=\"hosting-note hosting-note--active\"><strong>Cópia privada disponível</strong> — ")
     ; __append(escapeFn( myDownload.files ))
@@ -744,7 +752,7 @@ novel = __locals.novel,
     ; __append(escapeFn( novel.description || 'A fonte não forneceu uma sinopse para esta obra. Consulte a ficha oficial para mais informações.' ))
     ; __append("</div></section>\n  ")
     ;  if (stats.chapterCount) { 
-    ; __append("\n    <section class=\"book-chapters\"><div class=\"section-head\"><div><span class=\"section-kicker\">LEIA ONLINE</span><h2>Capítulos <small>(")
+    ; __append("\n    <section class=\"book-chapters\"><div class=\"section-head\"><div><span class=\"section-kicker\">LEIA ONLINE · SEM CADASTRO</span><h2>Capítulos <small>(")
     ; __append(escapeFn( helpers.fmt(stats.chapterCount) ))
     ; __append(")</small></h2></div><button class=\"btn btn-xs btn-outline\" data-archive-toggle data-novel-slug=\"")
     ; __append(escapeFn( novel.slug ))
@@ -807,6 +815,7 @@ function encode_char(c) {
   function __append(s) { if (s !== undefined && s !== null) __output += s }
   var __locals = (locals || {}),
 type = __locals.type,
+  adult = __locals.adult,
   heading = __locals.heading,
   basePath = __locals.basePath,
   keyword = __locals.keyword,
@@ -834,7 +843,12 @@ type = __locals.type,
   pages = __locals.pages,
   page = __locals.page;
     ; __append("<div class=\"container page\">\n  ")
-    ;  const currentType = typeof type !== 'undefined' ? type : ''; 
+    ; 
+    const currentType = typeof type !== 'undefined' ? type : '';
+    const currentAdult = typeof adult !== 'undefined' ? adult : '';
+    const adultLabel = currentAdult === 'only' ? 'Somente +18' : currentAdult === 'clean' ? 'Sem +18' : '';
+    const extraParams = currentAdult ? { adult: currentAdult } : {};
+  
     ; __append("\n  <nav class=\"breadcrumb\" aria-label=\"Trilha\"><a href=\"/\">Início</a><span>/</span><span class=\"current\">")
     ; __append(escapeFn( heading ))
     ; __append("</span></nav>\n  <div class=\"browse-head\">\n    <div><span class=\"section-kicker\">EXPLORE O ACERVO</span><h1>")
@@ -865,7 +879,13 @@ type = __locals.type,
     ; __append(escapeFn( t ))
     ; __append("</option>")
     ;  }) 
-    ; __append("</select></label>\n      ")
+    ; __append("</select></label>\n      <label>Conteúdo:<select name=\"adult\" onchange=\"this.form.submit()\"><option value=\"\" ")
+    ; __append(escapeFn( !currentAdult ? 'selected' : '' ))
+    ; __append(">Todos</option><option value=\"clean\" ")
+    ; __append(escapeFn( currentAdult === 'clean' ? 'selected' : '' ))
+    ; __append(">Sem +18</option><option value=\"only\" ")
+    ; __append(escapeFn( currentAdult === 'only' ? 'selected' : '' ))
+    ; __append(">Somente +18</option></select></label>\n      ")
     ;  if (sort !== 'search' && basePath.startsWith('/sort')) { 
     ; __append("<label>Ordenar:<select name=\"sort\" disabled><option selected>")
     ; __append(escapeFn( { updates: 'Atualização', hot: 'Popularidade na fonte', complete: 'Visualizações (completas)', popular: 'Popularidade' }[sort] ))
@@ -891,15 +911,19 @@ type = __locals.type,
     ; __append(escapeFn( keyword ))
     ; __append("”")
     ; __append(escapeFn( currentType ? ` · ${currentType}` : '' ))
+    ; __append(escapeFn( adultLabel ? ` · ${adultLabel}` : '' ))
     ; __append("</p><a class=\"btn btn-sm btn-outline\" href=\"/search?keyword=")
     ; __append(escapeFn( encodeURIComponent(keyword) ))
     ; __append("&discover=1")
     ; __append(escapeFn( currentType ? `&type=${encodeURIComponent(currentType)}` : '' ))
+    ; __append(escapeFn( currentAdult ? `&adult=${encodeURIComponent(currentAdult)}` : '' ))
     ; __append("\">Buscar mais na fonte oficial ↗</a></div>\n  ")
     ;  } else { 
     ; __append("<p class=\"result-count\">")
     ; __append(escapeFn( helpers.fmt(total) ))
-    ; __append(" obra(s)</p>")
+    ; __append(" obra(s)")
+    ; __append(escapeFn( adultLabel ? ` · ${adultLabel}` : '' ))
+    ; __append("</p>")
     ;  } 
     ; __append("\n  ")
     ; __append( include('partials/card-grid', { novels, showRank: false }) )
@@ -910,7 +934,7 @@ type = __locals.type,
     ; __append("<a class=\"page-btn\" href=\"")
     ; __append(escapeFn( basePath ))
     ; __append("?")
-    ; __append(escapeFn( new URLSearchParams({ ...(genre !== 'all' ? { genre } : {}), ...(currentType ? { type: currentType } : {}), ...(typeof keyword !== 'undefined' && keyword ? { keyword } : {}), page: page - 1 }) ))
+    ; __append(escapeFn( new URLSearchParams({ ...(genre !== 'all' ? { genre } : {}), ...(currentType ? { type: currentType } : {}), ...extraParams, ...(typeof keyword !== 'undefined' && keyword ? { keyword } : {}), page: page - 1 }) ))
     ; __append("\">‹ Anterior</a>")
     ;  } 
     ; __append("<span class=\"page-indicator\">Página ")
@@ -922,7 +946,7 @@ type = __locals.type,
     ; __append("<a class=\"page-btn\" href=\"")
     ; __append(escapeFn( basePath ))
     ; __append("?")
-    ; __append(escapeFn( new URLSearchParams({ ...(genre !== 'all' ? { genre } : {}), ...(currentType ? { type: currentType } : {}), ...(typeof keyword !== 'undefined' && keyword ? { keyword } : {}), page: page + 1 }) ))
+    ; __append(escapeFn( new URLSearchParams({ ...(genre !== 'all' ? { genre } : {}), ...(currentType ? { type: currentType } : {}), ...extraParams, ...(typeof keyword !== 'undefined' && keyword ? { keyword } : {}), page: page + 1 }) ))
     ; __append("\">Próxima ›</a>")
     ;  } 
     ; __append("</nav>")
@@ -1638,7 +1662,7 @@ function encode_char(c) {
   function __append(s) { if (s !== undefined && s !== null) __output += s }
   var __locals = (locals || {}),
 getFullYear = __locals.getFullYear;
-    ; __append("<footer class=\"site-footer\">\n  <div class=\"container footer-inner\">\n    <div class=\"footer-brand\">\n      <a class=\"brand\" href=\"/\"><span class=\"brand-mark\" aria-hidden=\"true\">EN</span><span class=\"brand-name\">Evil Novel</span></a>\n      <p>Um espaço para descobrir histórias reais, guardar favoritos e ler no seu ritmo — com transparência sobre a origem de cada obra.</p>\n      <span class=\"footer-source\">Dados: Gutendex · Open Library · AniList · MangaDex · Wattpad · SquidgeWorld Archive · Portkey Archive · MediaMiner · Textos públicos: Project Gutenberg</span>\n    </div>\n    <div><strong class=\"footer-heading\">Descobrir</strong><ul class=\"footer-links\"><li><a href=\"/sort/updates\">Todo o acervo</a></li><li><a href=\"/sort/hot\">Destaques</a></li><li><a href=\"/sort/popular\">Mais populares</a></li><li><a href=\"/genres/classicos\">Clássicos</a></li></ul></div>\n    <div><strong class=\"footer-heading\">Sua conta</strong><ul class=\"footer-links\"><li><a href=\"/library\">Minha biblioteca</a></li><li><a href=\"/preferences\">Preferências</a></li><li><a href=\"/downloads\">Leituras hospedadas</a></li><li><a href=\"/register\">Publicar uma obra</a></li></ul></div>\n    <div><strong class=\"footer-heading\">Transparência</strong><ul class=\"footer-links\"><li><a href=\"https://gutendex.com\" target=\"_blank\" rel=\"noopener noreferrer\">Sobre a fonte ↗</a></li><li><a href=\"https://www.gutenberg.org/policy/permission.html\" target=\"_blank\" rel=\"noopener noreferrer\">Direitos e licenças ↗</a></li><li><a href=\"/api/titles\">API do catálogo</a></li></ul></div>\n  </div>\n  <div class=\"footer-base container\"><span>© ")
+    ; __append("<footer class=\"site-footer\">\n  <div class=\"container footer-inner\">\n    <div class=\"footer-brand\">\n      <a class=\"brand\" href=\"/\"><span class=\"brand-mark\" aria-hidden=\"true\">EN</span><span class=\"brand-name\">Evil Novel</span></a>\n      <p>Um espaço para descobrir histórias reais, ler obras de domínio público sem cadastro e chegar direto à fonte oficial das demais — com transparência sobre a origem de cada obra.</p>\n      <span class=\"footer-source\">Dados: Gutendex · Open Library · AniList · MangaDex · Wattpad · SquidgeWorld Archive · Portkey Archive · MediaMiner · NovelPing · Textos públicos: Project Gutenberg</span>\n    </div>\n    <div><strong class=\"footer-heading\">Descobrir</strong><ul class=\"footer-links\"><li><a href=\"/sort/updates\">Todo o acervo</a></li><li><a href=\"/sort/hot\">Destaques</a></li><li><a href=\"/sort/popular\">Mais populares</a></li><li><a href=\"/genres/classicos\">Clássicos</a></li></ul></div>\n    <div><strong class=\"footer-heading\">Sua conta (opcional)</strong><ul class=\"footer-links\"><li><a href=\"/library\">Minha biblioteca</a></li><li><a href=\"/preferences\">Preferências</a></li><li><a href=\"/downloads\">Leituras hospedadas</a></li><li><a href=\"/register\">Publicar uma obra</a></li></ul></div>\n    <div><strong class=\"footer-heading\">Transparência</strong><ul class=\"footer-links\"><li><a href=\"https://gutendex.com\" target=\"_blank\" rel=\"noopener noreferrer\">Sobre a fonte ↗</a></li><li><a href=\"https://novelping.com\" target=\"_blank\" rel=\"noopener noreferrer\">NovelPing ↗</a></li><li><a href=\"https://www.gutenberg.org/policy/permission.html\" target=\"_blank\" rel=\"noopener noreferrer\">Direitos e licenças ↗</a></li><li><a href=\"/api/titles\">API do catálogo</a></li></ul></div>\n  </div>\n  <div class=\"footer-base container\"><span>© ")
     ; __append(escapeFn( new Date().getFullYear() ))
     ; __append(" Evil Novel · Projeto educacional.</span><span>Obras e metadados pertencem aos seus autores e provedores de origem.</span></div>\n</footer>\n<a href=\"#\" class=\"backtop\" data-backtop aria-label=\"Voltar ao topo\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M12 19V5m-7 7 7-7 7 7\"/></svg></a>\n")
   return __output;
@@ -1708,7 +1732,7 @@ allGenres = __locals.allGenres,
     ;  } else { 
     ; __append("<a class=\"login-link\" href=\"/login?next=")
     ; __append(escapeFn( encodeURIComponent(path) ))
-    ; __append("\">Entrar</a><a class=\"btn btn-primary btn-sm\" href=\"/register\">Criar conta</a>")
+    ; __append("\">Entrar</a><a class=\"login-link\" href=\"/register\" title=\"Conta opcional: favoritos, recomendações e publicação de obras próprias\">Criar conta</a>")
     ;  } 
     ; __append("\n    </div>\n  </div>\n</header>\n")
   return __output;
@@ -1769,10 +1793,9 @@ hero = __locals.hero,
   g = __locals.g,
   name = __locals.name,
   latest = __locals.latest,
-  user = __locals.user,
   catalogProvider = __locals.catalogProvider;
     ;  const featured = (typeof hero !== 'undefined' && hero) ? hero : (hot && hot.length ? hot[0] : null); 
-    ; __append("\n<section class=\"hero\">\n  <div class=\"container hero-grid\">\n    <div class=\"hero-copy\">\n      <span class=\"eyebrow\"><span class=\"live-dot\"></span> Acervo conectado a fontes abertas de livros, quadrinhos e fanfics</span>\n      <h1>Histórias <em>reais.</em><br>Leitura do seu jeito.</h1>\n      <p class=\"hero-lead\">Descubra novels, light novels, mangás, manhwas, manhuas, fanfics e quadrinhos com origem verificável — inclusive obras +18 sinalizadas. Salve favoritos, personalize sua leitura e retome de onde parou.</p>\n      <form class=\"hero-search\" action=\"/search\" role=\"search\">\n        <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m21 21-4.3-4.3\"/></svg>\n        <input type=\"search\" name=\"keyword\" placeholder=\"Título ou autor — ex.: Jane Austen\" aria-label=\"Buscar título ou autor\" required minlength=\"2\">\n        <button class=\"btn btn-primary\" type=\"submit\">Explorar acervo</button>\n      </form>\n      <div class=\"hero-proof\">\n        <span>✓ Metadados verificáveis</span><span>✓ Sem chave de API</span><span>✓ Leitura personalizável</span>\n      </div>\n    </div>\n    <div class=\"hero-showcase\">\n      ")
+    ; __append("\n<section class=\"hero\">\n  <div class=\"container hero-grid\">\n    <div class=\"hero-copy\">\n      <span class=\"eyebrow\"><span class=\"live-dot\"></span> Acervo conectado a fontes abertas de livros, quadrinhos e fanfics</span>\n      <h1>Histórias <em>reais.</em><br>Leitura do seu jeito.</h1>\n      <p class=\"hero-lead\">Descubra novels, light novels, mangás, manhwas, manhuas, fanfics e quadrinhos com origem verificável — inclusive obras +18 sinalizadas. Leia textos de domínio público direto na página, sem cadastro; nas demais obras, acesse a fonte oficial em um clique.</p>\n      <form class=\"hero-search\" action=\"/search\" role=\"search\">\n        <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m21 21-4.3-4.3\"/></svg>\n        <input type=\"search\" name=\"keyword\" placeholder=\"Título ou autor — ex.: Jane Austen\" aria-label=\"Buscar título ou autor\" required minlength=\"2\">\n        <button class=\"btn btn-primary\" type=\"submit\">Explorar acervo</button>\n      </form>\n      <div class=\"hero-proof\">\n        <span>✓ Metadados verificáveis</span><span>✓ Leitura sem cadastro</span><span>✓ Filtros para +18</span>\n      </div>\n    </div>\n    <div class=\"hero-showcase\">\n      ")
     ;  if (featured) { 
     ; __append("\n        <div class=\"showcase-orbit orbit-one\"></div><div class=\"showcase-orbit orbit-two\"></div>\n        <a class=\"featured-book\" href=\"/book/")
     ; __append(escapeFn( featured.slug ))
@@ -1796,7 +1819,7 @@ hero = __locals.hero,
     ; __append(escapeFn( helpers.fmt(catalogStats.authors) ))
     ; __append("</strong><span>autores no acervo</span></div>\n    <div><strong>")
     ; __append(escapeFn( helpers.fmt(catalogStats.chapters) ))
-    ; __append("</strong><span>capítulos para ler</span></div>\n    <div class=\"source-stat\"><span>FONTES CONECTADAS</span><strong>Gutendex · Open Library <small>· AniList · MangaDex · Wattpad · SquidgeWorld Archive · Portkey Archive · MediaMiner</small></strong></div>\n  </div>\n</section>\n\n")
+    ; __append("</strong><span>capítulos para ler</span></div>\n    <div class=\"source-stat\"><span>FONTES CONECTADAS</span><strong>Gutendex · Open Library <small>· AniList · MangaDex · Wattpad · SquidgeWorld Archive · Portkey Archive · MediaMiner · NovelPing</small></strong></div>\n  </div>\n</section>\n\n")
     ;  if (myDownloads && myDownloads.length) { 
     ; __append("\n  <section class=\"container home-section\">\n    <div class=\"section-head\"><div><span class=\"section-kicker\">SUA ESTANTE</span><h2><a href=\"/downloads\">Leituras hospedadas</a></h2></div><a class=\"see-all\" href=\"/downloads\">Gerenciar →</a></div>\n    <div class=\"continue-strip\">\n      ")
     ;  myDownloads.forEach(r => { 
@@ -1876,13 +1899,7 @@ hero = __locals.hero,
     ; __append( include('partials/card-grid', { novels: hot, showRank: true }) )
     ; __append("</div>\n</section>\n\n<section class=\"container home-section\" id=\"latest-section\">\n  <div class=\"section-head\">\n    <div><span class=\"section-kicker\">CHEGARAM RECENTEMENTE</span><h2><a href=\"/sort/updates\">Novidades no catálogo</a></h2></div>\n    <a class=\"see-all\" href=\"/sort/updates\">Ver todo o acervo →</a>\n  </div>\n  <div id=\"latest-cards\">")
     ; __append( include('partials/card-grid', { novels: latest, showRank: false }) )
-    ; __append("</div>\n</section>\n\n<section class=\"container home-section publish-cta\">\n  <div class=\"cta-box\">\n    <span class=\"section-kicker\">LEITURA SEM COMPLICAÇÃO</span>\n    <h2>Seu próximo livro começa com uma busca.</h2>\n    <p>Os metadados vêm de fontes abertas e oficiais — <a href=\"https://gutendex.com\" target=\"_blank\" rel=\"noopener noreferrer\">Gutendex</a>, <a href=\"https://openlibrary.org\" target=\"_blank\" rel=\"noopener noreferrer\">Open Library</a>, <a href=\"https://anilist.co\" target=\"_blank\" rel=\"noopener noreferrer\">AniList</a>, <a href=\"https://mangadex.org\" target=\"_blank\" rel=\"noopener noreferrer\">MangaDex</a>, <a href=\"https://www.wattpad.com\" target=\"_blank\" rel=\"noopener noreferrer\">Wattpad</a>, <a href=\"https://squidgeworld.org\" target=\"_blank\" rel=\"noopener noreferrer\">SquidgeWorld Archive</a>, <a href=\"https://portkey-archive.org\" target=\"_blank\" rel=\"noopener noreferrer\">Portkey Archive</a> e <a href=\"https://www.mediaminer.org\" target=\"_blank\" rel=\"noopener noreferrer\">MediaMiner</a> - cobrindo novels, light novels, web novels, mangás, manhwas, manhuas, fanfics de todas as mídias e quadrinhos, inclusive obras +18 sinalizadas com o selo 18+. Os textos em domínio público disponíveis são carregados do Project Gutenberg sob demanda; as demais obras levam ao link oficial. Você também pode publicar obras próprias com uma conta de autor.</p>\n    <div class=\"cta-actions\"><a class=\"btn btn-primary\" href=\"/sort/popular\">Explorar o acervo</a>")
-    ;  if (!user) { 
-    ; __append("<a class=\"btn btn-outline\" href=\"/register\">Criar conta gratuita</a>")
-    ;  } else { 
-    ; __append("<a class=\"btn btn-outline\" href=\"/preferences\">Ajustar preferências</a>")
-    ;  } 
-    ; __append("</div>\n    <small class=\"provider-credit\">")
+    ; __append("</div>\n</section>\n\n<section class=\"container home-section publish-cta\">\n  <div class=\"cta-box\">\n    <span class=\"section-kicker\">LEITURA SEM COMPLICAÇÃO</span>\n    <h2>Seu próximo livro começa com uma busca.</h2>\n    <p>Os metadados vêm de fontes abertas e oficiais — <a href=\"https://gutendex.com\" target=\"_blank\" rel=\"noopener noreferrer\">Gutendex</a>, <a href=\"https://openlibrary.org\" target=\"_blank\" rel=\"noopener noreferrer\">Open Library</a>, <a href=\"https://anilist.co\" target=\"_blank\" rel=\"noopener noreferrer\">AniList</a>, <a href=\"https://mangadex.org\" target=\"_blank\" rel=\"noopener noreferrer\">MangaDex</a>, <a href=\"https://www.wattpad.com\" target=\"_blank\" rel=\"noopener noreferrer\">Wattpad</a>, <a href=\"https://squidgeworld.org\" target=\"_blank\" rel=\"noopener noreferrer\">SquidgeWorld Archive</a>, <a href=\"https://portkey-archive.org\" target=\"_blank\" rel=\"noopener noreferrer\">Portkey Archive</a>, <a href=\"https://www.mediaminer.org\" target=\"_blank\" rel=\"noopener noreferrer\">MediaMiner</a> e <a href=\"https://novelping.com\" target=\"_blank\" rel=\"noopener noreferrer\">NovelPing</a> - cobrindo novels, light novels, web novels, mangás, manhwas, manhuas, fanfics de todas as mídias e quadrinhos, inclusive obras +18 sinalizadas com o selo 18+. A leitura é aberta, sem cadastro: os textos em domínio público disponíveis são carregados do Project Gutenberg sob demanda e, nas obras cujo texto é protegido, a ficha leva direto ao link oficial da fonte. Conta é opcional — útil para favoritos, recomendações e para publicar obras próprias.</p>\n    <div class=\"cta-actions\"><a class=\"btn btn-primary\" href=\"/sort/popular\">Explorar o acervo</a><a class=\"btn btn-outline\" href=\"/sort/popular?adult=clean\">Ver obras sem +18</a></div>\n    <small class=\"provider-credit\">")
     ; __append(escapeFn( catalogProvider ))
     ; __append(" · títulos e autores não são gerados por IA</small>\n  </div>\n</section>\n")
   return __output;
@@ -1918,7 +1935,7 @@ title = __locals.title,
   body = __locals.body;
     ; __append("<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>")
     ; __append(escapeFn( title ))
-    ; __append("</title>\n  <meta name=\"theme-color\" content=\"#11100f\">\n  <meta name=\"description\" content=\"Evil Novel — descubra livros reais, salve favoritos e leia textos de domínio público com fontes verificáveis.\">\n  <meta property=\"og:site_name\" content=\"")
+    ; __append("</title>\n  <meta name=\"theme-color\" content=\"#11100f\">\n  <meta name=\"description\" content=\"Evil Novel — descubra livros, novels e fanfics com fontes verificáveis, leia textos de domínio público sem cadastro e acesse direto a fonte oficial das demais obras.\">\n  <meta property=\"og:site_name\" content=\"")
     ; __append(escapeFn( site.name ))
     ; __append("\">\n  <meta property=\"og:title\" content=\"")
     ; __append(escapeFn( title ))
@@ -2448,9 +2465,9 @@ target = __locals.target,
     ; __append(escapeFn( user.display_name.slice(0, 1).toUpperCase() ))
     ; __append("</div>\n      <div class=\"composer-body\">\n        <textarea name=\"body\" rows=\"3\" maxlength=\"10000\" placeholder=\"Escreva um comentário...\" required></textarea>\n        <div class=\"composer-actions\">\n          <span class=\"composer-count\" data-char-count>0 / 10000</span>\n          <button type=\"submit\" class=\"btn btn-primary btn-sm\">Comentar</button>\n        </div>\n      </div>\n    </form>\n  ")
     ;  } else { 
-    ; __append("\n    <p class=\"comments-login-note\">\n      <a href=\"/login?next=")
+    ; __append("\n    <p class=\"comments-login-note\">\n      Ler e acompanhar os comentários é livre. Para comentar, entre ou crie uma conta (opcional): <a href=\"/login?next=")
     ; __append(escapeFn( encodeURIComponent(path) ))
-    ; __append("\">Entre na sua conta</a> para comentar.\n    </p>\n  ")
+    ; __append("\">entrar</a>.\n    </p>\n  ")
     ;  } 
     ; __append("\n\n  <div class=\"comment-list\" data-comment-list>\n    <p class=\"empty-note\">Carregando comentários…</p>\n  </div>\n</section>\n")
   return __output;
@@ -2579,7 +2596,7 @@ saved = __locals.saved,
   slice = __locals.slice,
   w = __locals.w,
   weight = __locals.weight;
-    ; __append("<div class=\"container page\">\n  <nav class=\"breadcrumb\"><a href=\"/\">Início</a> <span>/</span> <span class=\"current\">Preferências</span></nav>\n  <h1>Preferências de descoberta</h1>\n  <p class=\"result-count\">\n    O algoritmo combina estas escolhas com o seu comportamento (biblioteca, histórico de leitura,\n    avaliações e downloads) para orientar as buscas da API a cada 12h.\n  </p>\n\n  ")
+    ; __append("<div class=\"container page\">\n  <nav class=\"breadcrumb\"><a href=\"/\">Início</a> <span>/</span> <span class=\"current\">Preferências</span></nav>\n  <h1>Preferências de descoberta</h1>\n  <p class=\"result-count\">\n    O algoritmo combina estas escolhas com o seu comportamento (biblioteca, histórico de leitura,\n    avaliações e downloads) para orientar as buscas da API na atualização diária das 06:00 (horário de São Paulo).\n  </p>\n\n  ")
     ;  if (saved) { 
     ; __append("<p class=\"form-success\">Preferências salvas — as próximas sincronizações vão usá-las.</p>")
     ;  } 

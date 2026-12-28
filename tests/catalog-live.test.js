@@ -24,7 +24,7 @@ test('fonte externa devolve título, autor e URL real verificáveis', { timeout:
   assert.ok(work.title.length > 2);
   assert.ok(work.author.length > 2);
   assert.equal(work.verified, true);
-  assert.match(work.source_id, /^(gutenberg|openlibrary|anilist|mangadex|wattpad|squidgeworld|portkey|mediaminer):/);
+  assert.match(work.source_id, /^(gutenberg|openlibrary|anilist|mangadex|wattpad|squidgeworld|portkey|mediaminer|novelping):/);
   const domainsBySource = {
     gutenberg: /^https:\/\/(www\.)?gutenberg\.org\//,
     openlibrary: /^https:\/\/(www\.)?openlibrary\.org\//,
@@ -34,6 +34,7 @@ test('fonte externa devolve título, autor e URL real verificáveis', { timeout:
     squidgeworld: /^https:\/\/squidgeworld\.org\/works\/\d+$/,
     portkey: /^https:\/\/portkey-archive\.org\/story\/\d+\/$/,
     mediaminer: /^https:\/\/www\.mediaminer\.org\/fanfic\/s\/.+\/\d+$/,
+    novelping: /^https:\/\/novelping\.com\/book\/[a-z0-9-]+$/,
   };
   const sourcePrefix = work.source_id.split(':')[0];
   assert.match(work.source_url, domainsBySource[sourcePrefix]);
@@ -101,6 +102,74 @@ test('MediaMiner devolve metadados verificáveis de fanfics multi-fandom e respe
   assert.ok(adult.works.every(work => work.is_adult === true));
   assert.ok(adult.works.every(work => work.genres.includes('Adulto (+18)')));
   console.log(`MediaMiner validado: ${result.works.length} obras livres + ${adult.works.length} obras +18.`);
+});
+
+test('NovelPing devolve novels/fanfics verificáveis sem acessar /book/ nem /author/', { timeout: 90000 }, async (t) => {
+  if (process.env.LIVE_API_TESTS !== '1') {
+    t.skip('Defina LIVE_API_TESTS=1 para executar a verificação externa.');
+    return;
+  }
+  const originalFetch = globalThis.fetch;
+  const novelPingUrls = [];
+  globalThis.fetch = async (input, init) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    let url = null;
+    try { url = new URL(raw); } catch { /* URL inválida segue para o fetch original */ }
+    if (url && (url.hostname === 'novelping.com' || url.hostname.endsWith('.novelping.com'))) {
+      novelPingUrls.push(url);
+      if (/^\/(book|author)\//i.test(url.pathname)) {
+        throw new Error(`Rota proibida do NovelPing requisitada: ${url.pathname}`);
+      }
+    }
+    return originalFetch(input, init);
+  };
+  try {
+    const clean = await catalog.searchWorks({
+      query: 'harry potter', types: ['Fanfic'], sources: ['novelping'], includeAdult: false, limit: 4,
+    });
+    assert.equal(clean.ok, true, clean.error);
+    assert.ok(clean.works.length > 0, 'NovelPing não retornou fanfics livres');
+    assert.ok(clean.providers.includes('NovelPing'));
+    for (const work of clean.works) {
+      assert.equal(work.verified, true);
+      assert.equal(work.type, 'Fanfic');
+      assert.equal(work.provider, 'NovelPing');
+      assert.equal(work.is_adult, false);
+      assert.match(work.source_id, /^novelping:[a-z0-9-]+$/);
+      assert.match(work.source_url, /^https:\/\/novelping\.com\/book\/[a-z0-9-]+$/);
+      assert.equal(work.content_url, '');
+      assert.ok(work.title.length > 2);
+      assert.ok(!work.genres.includes('Adulto (+18)'));
+    }
+
+    const adult = await catalog.searchWorks({
+      query: 'harry potter', types: ['Fanfic'], sources: ['novelping'], adultOnly: true, limit: 4,
+    });
+    assert.equal(adult.ok, true, adult.error);
+    assert.ok(adult.works.length > 0, 'NovelPing não retornou fanfics +18');
+    assert.ok(adult.providers.includes('NovelPing'));
+    for (const work of adult.works) {
+      assert.equal(work.is_adult, true);
+      assert.equal(work.provider, 'NovelPing');
+      assert.ok(work.genres.includes('Adulto (+18)'));
+      assert.match(work.source_url, /^https:\/\/novelping\.com\/book\/[a-z0-9-]+$/);
+    }
+
+    assert.ok(novelPingUrls.length > 0, 'nenhuma chamada ao NovelPing foi observada');
+    for (const url of novelPingUrls) {
+      assert.equal(url.hostname, 'novelping.com');
+      assert.ok(!/^\/(book|author)\//i.test(url.pathname), `rota proibida: ${url.pathname}`);
+      assert.ok(
+        url.pathname === '/search'
+        || /^\/novelping-genres\/[a-z0-9-]+$/i.test(url.pathname)
+        || /^\/sort\/[a-z0-9-]+$/i.test(url.pathname),
+        `rota fora do robots.txt: ${url.pathname}`,
+      );
+    }
+    console.log(`NovelPing validado: ${clean.works.length} fanfics livres + ${adult.works.length} fanfics +18; ${novelPingUrls.length} chamadas permitidas.`);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('texto público real é carregado e dividido sem gerar conteúdo', { timeout: 70000 }, async (t) => {

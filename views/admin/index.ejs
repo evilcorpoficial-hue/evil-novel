@@ -20,7 +20,7 @@
     <% } %>
     <div class="sync-panel">
       <div class="sync-item"><span>Última execução</span><strong><%= sync.last_run || 'nunca' %></strong></div>
-      <div class="sync-item"><span>Próxima (12h)</span><strong><%= sync.next_run ? new Date(sync.next_run).toLocaleString('pt-BR') : '—' %></strong></div>
+      <div class="sync-item"><span>Próxima (diária, 06:00 São Paulo)</span><strong><%= sync.next_run ? new Date(sync.next_run).toLocaleString('pt-BR') : '—' %></strong></div>
       <div class="sync-item"><span>Status</span><strong class="<%= sync.last_status === 'ok' ? 'status-ok' : 'status-bad' %>"><%= sync.last_status %></strong></div>
       <div class="sync-item"><span>Obras adicionadas</span><strong><%= sync.works_added %></strong></div>
       <div class="sync-item"><span>Obras atualizadas</span><strong><%= sync.works_updated || 0 %></strong></div>
@@ -76,7 +76,7 @@
   <section class="admin-section">
     <h2>Log de descoberta <small>(data/logs/discovery.log — últimas 30 entradas)</small></h2>
     <% if (!logs.length) { %>
-      <p class="empty-note">Nenhum registro ainda. O sincronizador roda na inicialização e a cada 12h.</p>
+      <p class="empty-note">Nenhum registro ainda. O sincronizador roda na inicialização e todos os dias às 06:00 (horário de São Paulo).</p>
     <% } else { %>
       <div class="log-list">
         <% logs.forEach(l => { %>

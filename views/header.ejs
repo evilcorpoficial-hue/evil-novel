@@ -30,7 +30,7 @@
             <li><form action="/logout" method="post"><button type="submit" class="linklike">Sair da conta</button></form></li>
           </ul>
         </div>
-      <% } else { %><a class="login-link" href="/login?next=<%= encodeURIComponent(path) %>">Entrar</a><a class="btn btn-primary btn-sm" href="/register">Criar conta</a><% } %>
+      <% } else { %><a class="login-link" href="/login?next=<%= encodeURIComponent(path) %>">Entrar</a><a class="login-link" href="/register" title="Conta opcional: favoritos, recomendações e publicação de obras próprias">Criar conta</a><% } %>
     </div>
   </div>
 </header>

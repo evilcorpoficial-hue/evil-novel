@@ -21,6 +21,8 @@ const squidgeFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'squidge
 const portkeyFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'portkey-search.html'), 'utf8');
 const mediaMinerFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'mediaminer-search.html'), 'utf8');
 const mediaMinerAdultFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'mediaminer-adult.html'), 'utf8');
+const novelPingCleanFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'novelping-clean.html'), 'utf8');
+const novelPingAdultFixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'novelping-adult.html'), 'utf8');
 
 let server;
 let base;
@@ -487,6 +489,211 @@ test('SquidgeWorld e Portkey: parser offline, normalização, +18 e busca filtra
   }
 });
 
+test('NovelPing: parser offline, contexto +18, busca permitida sem /book/ e agregação', async () => {
+  assert.ok(catalog.ALL_SOURCES.includes('novelping'));
+  assert.equal(catalog.ALL_SOURCES.length, 9);
+  assert.match(catalog.PROVIDER_NAME, /NovelPing/);
+
+  // Cards reais das páginas de busca limpa (3 cards + sidebar/paginação armadilha)
+  const cleanCards = catalog.parseNovelPingCards(novelPingCleanFixture);
+  assert.equal(cleanCards.length, 3);
+  assert.ok(cleanCards.every(c => c.slug !== 'sidebar-trap-title'));
+  assert.equal(cleanCards[0].slug, 'harry-potter-the-system-made-me-a-tyrant-setting-up-shop-at-hogwarts');
+  assert.equal(cleanCards[0].title, 'Harry Potter: The System Made Me a Tyrant, Setting Up Shop at Hogwarts');
+  assert.equal(cleanCards[0].author, 'Greyhoundss');
+  assert.equal(cleanCards[1].author, 'Manga_Empire');
+  assert.equal(cleanCards[2].author, 'Biting Brussels Sprout');
+  assert.match(cleanCards[0].coverUrl, /^https:\/\/images\.novelping\.com\/novel_200_89\/.+\.jpg\?v=1792914142230$/);
+  assert.equal(cleanCards[0].latestChapter, "Chapter 341: Malfoy's Choice");
+  assert.equal(cleanCards[0].complete, false);
+  assert.equal(cleanCards[0].hot, false);
+  assert.equal(cleanCards[2].hot, true);
+  assert.equal(catalog.novelPingPageTotal(novelPingCleanFixture), 220);
+
+  // Página adulta real (4 cards; o selo +18 vem do contexto, nunca do título)
+  const adultCards = catalog.parseNovelPingCards(novelPingAdultFixture);
+  assert.equal(adultCards.length, 4);
+  assert.ok(adultCards.every(c => c.slug !== 'sidebar-trap-title'));
+  assert.equal(adultCards[0].title, 'Harry Potter: Ero World');
+  assert.equal(adultCards[0].author, 'Light_novel_addict');
+  assert.equal(adultCards[1].title, "Harry Potter: Se'x Oriented Hogwarts");
+  assert.equal(adultCards[1].author, 'SmutDxddy');
+  assert.equal(adultCards[2].complete, true);
+  assert.equal(adultCards[2].author, 'TheFanficGOD');
+  assert.equal(catalog.novelPingPageTotal(novelPingAdultFixture), 0);
+
+  // Normalização: card adulto só recebe selo +18 se o contexto for adulto
+  const cleanNorm = catalog.normalizeNovelPing(cleanCards[0], { isAdult: false, type: 'Fanfic', genres: ['FAN-FICTION'] });
+  assert.equal(cleanNorm.source_id, 'novelping:harry-potter-the-system-made-me-a-tyrant-setting-up-shop-at-hogwarts');
+  assert.equal(cleanNorm.source_url, 'https://novelping.com/book/harry-potter-the-system-made-me-a-tyrant-setting-up-shop-at-hogwarts');
+  assert.equal(cleanNorm.provider, 'NovelPing');
+  assert.equal(cleanNorm.type, 'Fanfic');
+  assert.equal(cleanNorm.is_adult, false);
+  assert.equal(cleanNorm.status, 'Ongoing');
+  assert.equal(cleanNorm.content_url, '');
+  assert.equal(cleanNorm.language, 'en');
+  assert.equal(cleanNorm.cover_url, cleanCards[0].coverUrl);
+  assert.match(cleanNorm.description, /NovelPing/);
+  assert.ok(cleanNorm.genres.includes('Literatura'));
+  assert.ok(cleanNorm.genres.includes('Fanfic'));
+  assert.ok(!cleanNorm.genres.includes('Adulto (+18)'));
+  const adultTitledButCleanContext = catalog.normalizeNovelPing(adultCards[0], { isAdult: false, type: 'Fanfic', genres: ['FAN-FICTION'] });
+  assert.equal(adultTitledButCleanContext.is_adult, false);
+  assert.ok(!adultTitledButCleanContext.genres.includes('Adulto (+18)'));
+  const adultNorm = catalog.normalizeNovelPing(adultCards[0], { isAdult: true, type: 'Fanfic', genres: ['FAN-FICTION'] });
+  assert.equal(adultNorm.is_adult, true);
+  assert.ok(adultNorm.genres.includes('Adulto (+18)'));
+  assert.equal(catalog.normalizeNovelPing(adultCards[2], { isAdult: true, type: 'Fanfic' }).status, 'Completed');
+
+  // Busca com fetch mockado: só rotas permitidas, nunca /book/ nem /author/
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const respond = (url) => {
+    if (url.hostname !== 'novelping.com') throw new Error(`Host inesperado no teste: ${url.hostname}`);
+    if (url.pathname.startsWith('/book/') || url.pathname.startsWith('/author/')) {
+      throw new Error(`Rota proibida pelo robots.txt acessada: ${url.pathname}`);
+    }
+    const allowed = url.pathname === '/search'
+      || /^\/novelping-genres\/[a-z0-9-]+$/i.test(url.pathname)
+      || /^\/sort\/[a-z0-9-]+$/i.test(url.pathname);
+    if (!allowed) throw new Error(`Rota fora da lista permitida: ${url.pathname}`);
+    const isAdult = url.pathname === '/novelping-genres/adult'
+      || (url.searchParams.getAll('genres').includes('ADULT') && !url.searchParams.has('genres_exclude'));
+    return new Response(isAdult ? novelPingAdultFixture : novelPingCleanFixture, {
+      status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  };
+  try {
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      calls.push(url);
+      return respond(url);
+    };
+
+    const clean = await catalog.searchNovelPing({
+      query: 'harry potter', genreTerm: 'fanfiction', includeAdult: false, types: ['Fanfic'], limit: 10,
+    });
+    assert.equal(clean.provider, 'NovelPing');
+    assert.equal(clean.works.length, 3);
+    assert.equal(clean.total, 220);
+    assert.ok(clean.works.every(w => w.is_adult === false && w.type === 'Fanfic' && w.provider === 'NovelPing'));
+    assert.ok(clean.works.every(w => !w.genres.includes('Adulto (+18)')));
+    const cleanCall = calls[calls.length - 1];
+    assert.equal(cleanCall.pathname, '/search');
+    assert.equal(cleanCall.searchParams.get('keyword'), 'harry potter');
+    assert.deepEqual(cleanCall.searchParams.getAll('genres'), ['FAN-FICTION']);
+    assert.equal(cleanCall.searchParams.get('genre_mode'), 'AND');
+    assert.equal(cleanCall.searchParams.get('genres_exclude'), 'ADULT');
+
+    // Busca limpa genérica: sempre inclui gêneros (12 no máximo) além de genres_exclude=ADULT
+    calls.length = 0;
+    const genericClean = await catalog.searchNovelPing({ includeAdult: false, limit: 5 });
+    const genericCall = calls[calls.length - 1];
+    assert.equal(genericCall.pathname, '/search');
+    const genericGenres = genericCall.searchParams.getAll('genres');
+    assert.equal(genericGenres.length, 12);
+    assert.equal(new Set(genericGenres).size, 12);
+    assert.ok(!genericGenres.includes('ADULT'));
+    assert.equal(genericCall.searchParams.get('genre_mode'), 'OR');
+    assert.equal(genericCall.searchParams.get('genres_exclude'), 'ADULT');
+    assert.equal(genericCall.searchParams.get('sort'), 'LASTEST');
+    assert.equal(genericClean.works.length, 3);
+
+    // Somente +18 sem termo usa a rota adulta permitida
+    calls.length = 0;
+    const adultOnly = await catalog.searchNovelPing({ adultOnly: true, includeAdult: true, limit: 10 });
+    assert.equal(adultOnly.works.length, 4);
+    assert.ok(adultOnly.works.every(w => w.is_adult === true && w.genres.includes('Adulto (+18)')));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].pathname, '/novelping-genres/adult');
+    assert.equal(calls[0].searchParams.get('sort'), 'LASTEST');
+
+    // Gênero "erótico"/ADULT força o modo adulto
+    calls.length = 0;
+    const adultGenre = await catalog.searchNovelPing({ genreTerm: 'erotic', includeAdult: true, limit: 10 });
+    assert.equal(adultGenre.works.length, 4);
+    assert.ok(adultGenre.works.every(w => w.is_adult === true));
+    assert.equal(calls[0].pathname, '/novelping-genres/adult');
+
+    // Fanfic +18 usa genres=FAN-FICTION + genres=ADULT com AND
+    calls.length = 0;
+    const adultFanfic = await catalog.searchNovelPing({
+      query: 'harry potter', types: ['Fanfic'], includeAdult: true, adultOnly: true, limit: 10,
+    });
+    assert.equal(adultFanfic.works.length, 4);
+    assert.ok(adultFanfic.works.every(w => w.is_adult && w.type === 'Fanfic'));
+    assert.deepEqual(calls[calls.length - 1].searchParams.getAll('genres'), ['FAN-FICTION', 'ADULT']);
+    assert.equal(calls[calls.length - 1].searchParams.get('genre_mode'), 'AND');
+    assert.ok(!calls[calls.length - 1].searchParams.has('genres_exclude'));
+
+    // Misto: consulta limpa + adulta intercala resultados e deduplica promovendo +18
+    calls.length = 0;
+    const both = await catalog.searchNovelPing({
+      query: 'harry potter', genreTerm: 'fanfiction', types: ['Fanfic'], includeAdult: true, limit: 12,
+    });
+    assert.equal(calls.length, 2);
+    assert.equal(both.works.length, 7);
+    assert.equal(new Set(both.works.map(w => w.source_id)).size, 7);
+    assert.equal(both.works.filter(w => w.is_adult).length, 4);
+    assert.equal(both.works.filter(w => !w.is_adult).length, 3);
+
+    // O mesmo card visto em contexto limpo e adulto prevalece com selo +18
+    calls.length = 0;
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      calls.push(url);
+      if (url.hostname !== 'novelping.com') throw new Error(`Host inesperado: ${url.hostname}`);
+      return new Response(novelPingCleanFixture, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    };
+    const promoted = await catalog.searchNovelPing({
+      query: 'promocao contexto', genreTerm: 'fanfiction', types: ['Fanfic'], includeAdult: true, limit: 12,
+    });
+    assert.equal(promoted.works.length, 3);
+    assert.ok(promoted.works.every(w => w.is_adult === true && w.genres.includes('Adulto (+18)')));
+
+    // Metadados ficam em cache: getWorkDetails não baixa a página /book/
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      calls.push(url);
+      return respond(url);
+    };
+    calls.length = 0;
+    const details = await catalog.getWorkDetails(clean.works[0].source_id);
+    assert.equal(details.ok, true);
+    assert.equal(details.work.source_id, clean.works[0].source_id);
+    assert.match(details.description, /NovelPing/);
+    assert.equal(calls.length, 0);
+    const missing = await catalog.getWorkDetails('novelping:nao-visto-nunca');
+    assert.equal(missing.ok, false);
+    assert.equal(calls.length, 0);
+
+    // Agregação multi-fonte: NovelPing só devolve resultados compatíveis com o filtro
+    calls.length = 0;
+    const aggClean = await catalog.searchWorks({
+      query: 'agregado limpo unico', types: ['Fanfic'], sources: ['novelping'], includeAdult: false, limit: 6,
+    });
+    assert.equal(aggClean.ok, true);
+    assert.deepEqual(aggClean.providers, ['NovelPing']);
+    assert.equal(aggClean.works.length, 3);
+    assert.ok(aggClean.works.every(w => w.source_id.startsWith('novelping:') && w.is_adult === false && w.type === 'Fanfic'));
+
+    const aggAdult = await catalog.searchWorks({
+      query: 'agregado adulto unico', types: ['Fanfic'], sources: ['novelping'], adultOnly: true, limit: 6,
+    });
+    assert.equal(aggAdult.ok, true);
+    assert.deepEqual(aggAdult.providers, ['NovelPing']);
+    assert.equal(aggAdult.works.length, 4);
+    assert.ok(aggAdult.works.every(w => w.is_adult === true && w.genres.includes('Adulto (+18)')));
+    for (const url of calls) {
+      assert.equal(url.hostname, 'novelping.com');
+      assert.ok(!String(url.pathname).startsWith('/book/'));
+      assert.ok(!String(url.pathname).startsWith('/author/'));
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 let manhwaWork;
 let fanficWork;
 let comicWork;
@@ -643,6 +850,119 @@ test('SquidgeWorld, Portkey e MediaMiner: importação, fonte, selo +18 e capa a
   assert.ok(!cleanFanfics.titles.some(t => t.source_id.startsWith('mediaminer:')));
 });
 
+test('NovelPing: ficha de metadados com link oficial, filtros +18 e atualização diária 06:00', async () => {
+  const cleanPing = discovery.importWork({
+    title: 'Fixture NovelPing Limpa', altTitle: '', author: 'Autora NovelPing',
+    description: 'Obra catalogada no NovelPing. A sinopse e os capítulos estão disponíveis na ficha oficial da fonte.',
+    coverUrl: '', genres: ['Fanfic', 'Romance'], isAdult: false, sourceId: 'novelping:fixture-limpa',
+    sourceUrl: 'https://novelping.com/book/fixture-limpa', contentUrl: '', sourceDownloads: 9000002,
+    provider: 'NovelPing', sourceUpdatedAt: '2026-12-01T00:00:00.000Z', language: 'en',
+    status: 'Ongoing', type: 'Fanfic', chapters: [],
+  });
+  const adultPing = discovery.importWork({
+    title: 'Fixture NovelPing Adulta', altTitle: '', author: 'Autor NovelPing',
+    description: 'Obra catalogada no NovelPing. A sinopse e os capítulos estão disponíveis na ficha oficial da fonte.',
+    coverUrl: '', genres: ['Fanfic', 'Adulto (+18)'], isAdult: true, sourceId: 'novelping:fixture-adulta',
+    sourceUrl: 'https://novelping.com/book/fixture-adulta', contentUrl: '', sourceDownloads: 9000001,
+    provider: 'NovelPing', sourceUpdatedAt: '2026-12-01T00:00:00.000Z', language: 'en',
+    status: 'Completed', type: 'Fanfic', chapters: [],
+  });
+  assert.ok(cleanPing.novelId && adultPing.novelId);
+
+  const health = await (await request('/api/health')).json();
+  assert.ok(health.sources.includes('novelping'));
+  assert.equal(health.sources.length, 9);
+  assert.match(health.catalog, /NovelPing/);
+
+  const home = await (await request('/')).text();
+  assert.match(home, /NovelPing/);
+  assert.match(home, /Leitura sem cadastro/);
+  assert.ok(!home.includes('Criar conta gratuita'));
+
+  const cleanRow = db.prepare('SELECT id, slug, type, is_adult, provider, source_url, content_url FROM novels WHERE id = ?').get(cleanPing.novelId);
+  const adultRow = db.prepare('SELECT slug, type, is_adult, provider, source_url FROM novels WHERE id = ?').get(adultPing.novelId);
+  assert.equal(cleanRow.is_adult, 0);
+  assert.equal(adultRow.is_adult, 1);
+  assert.equal(cleanRow.provider, 'NovelPing');
+  assert.equal(cleanRow.source_url, 'https://novelping.com/book/fixture-limpa');
+  assert.equal(cleanRow.content_url, null);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM chapters WHERE novel_id = ?').get(cleanRow.id).c, 0);
+
+  // Ficha pública, sem login, com aviso de metadados e link direto para a fonte oficial
+  const hyperlink = await request(`/book/${cleanRow.slug}`);
+  const cleanHtml = await hyperlink.text();
+  assert.equal(hyperlink.status, 200);
+  assert.match(cleanHtml, /NovelPing/);
+  assert.match(cleanHtml, /catálogo de metadados verificados/);
+  assert.match(cleanHtml, /sem intermediários/);
+  assert.ok(cleanHtml.includes('href="https://novelping.com/book/fixture-limpa"'));
+  assert.match(cleanHtml, /Ver na fonte oficial/);
+  assert.match(cleanHtml, /na fonte oficial/);
+  assert.ok(!cleanHtml.includes('/chapter-1'));
+  assert.ok(!/Entre<\/a> para/.test(cleanHtml));
+  assert.ok(!cleanHtml.includes('adult-badge'));
+  const adultPage = await request(`/book/${adultRow.slug}`);
+  const adultHtml = await adultPage.text();
+  assert.equal(adultPage.status, 200);
+  assert.match(adultHtml, /adult-badge/);
+  assert.ok(adultHtml.includes('href="https://novelping.com/book/fixture-adulta"'));
+
+  // Filtros "Somente +18" / "Sem +18" na listagem, busca e endpoints AJAX
+  const onlySort = await request('/sort/updates?adult=only');
+  const onlyHtml = await onlySort.text();
+  assert.equal(onlySort.status, 200);
+  assert.match(onlyHtml, /Fixture NovelPing Adulta/);
+  assert.ok(!onlyHtml.includes('Fixture NovelPing Limpa'));
+  assert.match(onlyHtml, /value="only"\s+selected/);
+  assert.match(onlyHtml, /Somente \+18/);
+  assert.match(onlyHtml, /Sem \+18/);
+
+  const cleanSort = await request('/sort/updates?adult=clean');
+  const cleanSortHtml = await cleanSort.text();
+  assert.equal(cleanSort.status, 200);
+  assert.match(cleanSortHtml, /Fixture NovelPing Limpa/);
+  assert.ok(!cleanSortHtml.includes('Fixture NovelPing Adulta'));
+  assert.match(cleanSortHtml, /value="clean"\s+selected/);
+
+  const cleanSearch = await request('/search?keyword=Fixture%20NovelPing&adult=clean');
+  const cleanSearchHtml = await cleanSearch.text();
+  assert.equal(cleanSearch.status, 200);
+  assert.match(cleanSearchHtml, /Fixture NovelPing Limpa/);
+  assert.ok(!cleanSearchHtml.includes('Fixture NovelPing Adulta'));
+  assert.match(cleanSearchHtml, /Sem \+18/);
+
+  const onlySearch = await request('/search?keyword=Fixture%20NovelPing&adult=only');
+  const onlySearchHtml = await onlySearch.text();
+  assert.equal(onlySearch.status, 200);
+  assert.match(onlySearchHtml, /Fixture NovelPing Adulta/);
+  assert.ok(!onlySearchHtml.includes('Fixture NovelPing Limpa'));
+
+  const hotClean = await (await request('/ajax/hot-novels?adult=clean&genre=all')).text();
+  assert.match(hotClean, /Fixture NovelPing Limpa/);
+  assert.ok(!hotClean.includes('Fixture NovelPing Adulta'));
+  const hotAdult = await (await request('/ajax/hot-novels?adult=only&genre=all')).text();
+  assert.match(hotAdult, /Fixture NovelPing Adulta/);
+  assert.ok(!hotAdult.includes('Fixture NovelPing Limpa'));
+  const latestClean = await (await request('/ajax/latest-novels?adult=clean&genre=all')).text();
+  assert.ok(!latestClean.includes('Fixture NovelPing Adulta'));
+
+  const titlesClean = await (await request('/api/titles?q=Fixture%20NovelPing&adult=clean')).json();
+  assert.equal(titlesClean.count, 1);
+  assert.equal(titlesClean.titles[0].title, 'Fixture NovelPing Limpa');
+  const titlesAdult = await (await request('/api/titles?q=Fixture%20NovelPing&adult=only')).json();
+  assert.equal(titlesAdult.count, 1);
+  assert.equal(titlesAdult.titles[0].title, 'Fixture NovelPing Adulta');
+
+  // Atualização diária às 06:00 em America/Sao_Paulo (09:00 UTC) e cron do Worker
+  assert.equal(discovery.nextDailySync(new Date('2026-12-28T02:00:00.000Z')).toISOString(), '2026-12-28T09:00:00.000Z');
+  assert.equal(discovery.nextDailySync(new Date('2026-12-28T08:59:59.000Z')).toISOString(), '2026-12-28T09:00:00.000Z');
+  assert.equal(discovery.nextDailySync(new Date('2026-12-28T09:00:00.000Z')).toISOString(), '2026-12-29T09:00:00.000Z');
+  assert.equal(discovery.nextDailySync(new Date('2026-12-28T23:30:00.000Z')).toISOString(), '2026-12-29T09:00:00.000Z');
+  const wrangler = fs.readFileSync(path.join(__dirname, '..', 'wrangler.jsonc'), 'utf8');
+  assert.match(wrangler, /"crons"\s*:\s*\[\s*"0 9 \* \* \*"\s*\]/);
+  assert.ok(!wrangler.includes('0 */12 * * *'));
+});
+
 test('acessos recorrentes são anonimizados e alimentam os sinais de priorização', async () => {
   const hashKey = accessSignals.userKeyFor({ ip: '198.51.100.77' });
   assert.match(hashKey, /^a:[0-9a-f]{16}$/);
@@ -754,6 +1074,18 @@ test('busca ao vivo usa prioridades por acesso e atualiza obras recorrentes', as
     assert.equal(mediaSearch.status, 200);
     assert.deepEqual(seenArgs.sources, ['mediaminer']);
     assert.equal(seenArgs.includeAdult, true);
+
+    const novelPingSearch = await request('/api/search?q=Naruto&limit=2&type=Fanfic&sources=novelping&adult=clean');
+    assert.equal(novelPingSearch.status, 200);
+    assert.deepEqual(seenArgs.sources, ['novelping']);
+    assert.equal(seenArgs.includeAdult, false);
+    assert.equal(seenArgs.adultOnly, false);
+
+    const novelPingAdult = await request('/api/search?q=Naruto&limit=2&type=Fanfic&sources=novelping&adult=only');
+    assert.equal(novelPingAdult.status, 200);
+    assert.deepEqual(seenArgs.sources, ['novelping']);
+    assert.equal(seenArgs.includeAdult, true);
+    assert.equal(seenArgs.adultOnly, true);
 
     const invalidSource = await request('/api/search?q=Naruto&sources=invalida');
     assert.equal(invalidSource.status, 400);

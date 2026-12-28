@@ -14,8 +14,9 @@ O catálogo padrão (`CATALOG_PROVIDER=gutendex`) é **multi-fonte** e não exig
 | **SquidgeWorld Archive** | Fanfics multi-fandom de todas as mídias (anime/mangá, livros, quadrinhos, games, filmes/TV, podcasts, música, mitologia, teatro e originais) | Não (metadados de páginas públicas de tags e link oficial) |
 | **Portkey Archive** | Arquivo underground de fanfics (nicho Harry Potter, 2002–2016) | Não (metadados da busca HTML e da API `/meta/` + link oficial) |
 | **MediaMiner** | Arquivo underground multi-fandom (anime/mangá, livros, filmes/TV, games, música, originais e crossovers) | Não (metadados dos cards da busca HTML + link oficial) |
+| **NovelPing** | Novels e fanfics traduzidas, incluindo +18 | Não (metadados dos cards das listagens/busca públicas + link oficial direto; nunca `/book/` nem `/author/`) |
 
-Cada resultado passa por um formato normalizado com `source_id`, `source_url`, `provider`, `type`, `is_adult`, `language`, `cover_url` e `verified`. A aplicação não pede a um modelo de IA que se lembre de títulos; as capas externas são carregadas por hotlink da CDN oficial da fonte e nunca copiadas para o repositório. SquidgeWorld, Portkey e MediaMiner fornecem apenas metadados: o texto dos capítulos das fanfics nunca é baixado.
+Cada resultado passa por um formato normalizado com `source_id`, `source_url`, `provider`, `type`, `is_adult`, `language`, `cover_url` e `verified`. A aplicação não pede a um modelo de IA que se lembre de títulos; as capas externas são carregadas por hotlink da CDN oficial da fonte e nunca copiadas para o repositório. SquidgeWorld, Portkey, MediaMiner e NovelPing fornecem apenas metadados: o texto dos capítulos das obras protegidas nunca é baixado. Textos integrais no app existem somente para obras em domínio público do Project Gutenberg (`gutenberg:`); nas demais, a ficha leva direto à fonte oficial, sem intermediários.
 
 ### Tipos de obra aceitos
 
@@ -23,7 +24,7 @@ Cada resultado passa por um formato normalizado com `source_id`, `source_url`, `
 
 ### Sinalização +18
 
-`is_adult` é extraído dos metadados da própria fonte (por exemplo `isAdult` no AniList, `contentRating` `erotica`/`pornographic` no MangaDex, `mature`/tags no Wattpad, rating `Explicit` no SquidgeWorld, `NC17` no Portkey e rating `X` no MediaMiner). O selo “18+” é informativo: não há age-gate, e os filtros `adult=0` e `adult=1`/`adult_only=1` permitem excluir ou restringir obras +18.
+`is_adult` é extraído dos metadados da própria fonte (por exemplo `isAdult` no AniList, `contentRating` `erotica`/`pornographic` no MangaDex, `mature`/tags no Wattpad, rating `Explicit` no SquidgeWorld, `NC17` no Portkey, rating `X` no MediaMiner e, no NovelPing, somente o contexto adulto confirmado da consulta — `genres=ADULT` ou rota `/novelping-genres/adult`, nunca heurística de título). O selo “18+” é informativo: não há age-gate, e os filtros `adult=0`/`clean` e `adult=1`/`only`/`adult_only=1` permitem excluir ou restringir obras +18 na API e na interface (“Sem +18” / “Somente +18”).
 
 ## 1. Gutendex
 
@@ -172,11 +173,31 @@ Accept: text/html
 - Mapeamento: `source_id` = `mediaminer:<id>`; `source_url` = URL oficial do card `/fanfic/s/<...>/<id>`; `type` = `Fanfic`; `provider` = `MediaMiner`; `alt_title` = fandoms unidos por ` · `; `is_adult` = rating `X`; `genres` = gêneros/tipos mapeados + `Fanfic` (+ `Adulto (+18)` quando `X`); `description` = resumo do card; `source_downloads` = visitas (sufixos `K`/`M` convertidos); `source_updated_at` = `Latest Revision` convertida de PDT/PST para ISO; `language` = `en`; `status` = `Ongoing` (a listagem não informa conclusão); `cover_url` = vazio (capa alternativa SVG do app).
 - `getWorkDetails('mediaminer:<id>')` usa apenas o cache de metadados dos cards já vistos em buscas recentes (TTL de 5 minutos); nenhuma página de obra é requisitada.
 
-## 9. Ranking multi-fonte
+## 9. NovelPing (novels e fanfics traduzidas)
+
+```http
+GET https://novelping.com/search?advanced=1&keyword=<termo>&genres=FAN-FICTION&genre_mode=AND&genres_exclude=ADULT
+Accept: text/html
+```
+
+```http
+GET https://novelping.com/novelping-genres/adult?sort=LASTEST
+Accept: text/html
+```
+
+- Autenticação: **não exige chave**.
+- **Respeito ao robots.txt e aos Termos de Uso (§4.2)**: o adaptador só acessa rotas permitidas pelo `robots.txt` (`/search`, `/novelping-genres/*` e `/sort/*`), valida a URL antes e depois de cada requisição (inclusive redirecionamentos) e **nunca requisita `/book/` nem `/author/`**. Só lê os cards das listagens (título, autor, capa oficial em `images.novelping.com`, link oficial da obra e título do último capítulo); nenhum texto é copiado, republicado ou redistribuído. O robô não tenta contornar desafios anti-bot quando a fonte os apresenta.
+- **Consulta limpa**: o `genres_exclude=ADULT` sozinho não é confiável no NovelPing, então toda consulta limpa inclui ao menos um gênero. Fanfic limpa usa `genres=FAN-FICTION&genre_mode=AND&genres_exclude=ADULT`; gênero específico usa `genres=<GÊNERO>&genre_mode=AND&genres_exclude=ADULT`; descoberta genérica limpa usa 12 gêneros (o formulário limita a 12) com `genre_mode=OR&genres_exclude=ADULT`.
+- **Consulta adulta**: `genres=FAN-FICTION&genres=ADULT&genre_mode=AND` (fanfic +18), `<GÊNERO>&genres=ADULT&genre_mode=AND` (gênero +18) ou `genres=ADULT&genre_mode=OR` (adulto por keyword); sem termo/gênero/fanfic usa a rota `/novelping-genres/adult?sort=LASTEST`.
+- **Filtro +18**: `is_adult` é marcado **exclusivamente pelo contexto confirmado da consulta** (página/rota adulta ou `genres=ADULT`), nunca pelo título do card. Quando o mesmo `source_id` aparece em consulta limpa e adulta, prevalece o selo +18. `adultOnly=true` consulta apenas contexto adulto; `includeAdult=false` consulta apenas contexto limpo e ainda filtra localmente; gênero `erótico`/`+18` força o modo adulto.
+- **Mapeamento**: `source_id` = `novelping:<slug>`; `source_url` = `https://novelping.com/book/<slug>` (link oficial armazenado, nunca visitado pelo servidor); `provider` = `NovelPing`; `type` = `Fanfic`, `Novel` ou `Web Novel` conforme o tipo pedido; `is_adult` pelo contexto; `status` = `Completed` quando o card traz o selo `label-full`; `genres` = gênero da consulta/fanfic (+ `Fanfic` e `Adulto (+18)` conforme o caso); `description` = aviso de metadados com link para a ficha oficial; `cover_url` = capa da CDN oficial `images.novelping.com`; `content_url` = vazio.
+- `getWorkDetails('novelping:<slug>')` usa apenas o cache de metadados dos cards já vistos em buscas recentes (TTL de 5 minutos); nenhuma página de obra é requisitada.
+
+## 10. Ranking multi-fonte
 
 `lib/catalog-provider.js`:
 
-- Consulta as oito fontes em paralelo com timeouts curtos e aceita sucesso parcial (`sources` permite restringir fontes por requisição).
+- Consulta as nove fontes em paralelo com timeouts curtos e aceita sucesso parcial (`sources` permite restringir fontes por requisição).
 - Cache em memória de 5 minutos por combinação de consulta/filtros.
 - Deduplica por `source_id`, normaliza gêneros em português e limita campos.
 - `rankWorks` combina:
@@ -184,9 +205,9 @@ Accept: text/html
   - prioridade por tipos (`priorityTypes`) e gêneros (`priorityGenres`) recorrentes,
   - frescor (`source_updated_at`),
   - popularidade da fonte (`source_downloads`) e correspondência de consulta.
-- `getWorkDetails(source_id)` busca a ficha atualizada na fonte oficial para atualizar obras recorrentes (no SquidgeWorld e no MediaMiner usa apenas o cache de metadados dos cards de busca, sem baixar páginas de obra).
+- `getWorkDetails(source_id)` busca a ficha atualizada na fonte oficial para atualizar obras recorrentes (no SquidgeWorld, no MediaMiner e no NovelPing usa apenas o cache de metadados dos cards de busca, sem baixar páginas de obra).
 
-## 10. Acessos recorrentes e priorização
+## 11. Acessos recorrentes e priorização
 
 `lib/access-signals.js` mantém a tabela `work_accesses` (SQLite):
 
@@ -207,11 +228,11 @@ Regras:
   - `works`: obras com 2+ acessos ou 2+ usuários distintos, pontuadas por usuários, dias distintos e total de acessos;
   - `genres` e `types`: preferências implícitas extraídas dos acessos;
   - `sourceIds`: IDs das obras recorrentes.
-- `refreshRecurringWorks` reconsulta a fonte oficial e atualiza metadados (descrição, gêneros, tipo, capa, `is_adult`, `source_updated_at`) das obras recorrentes com `source_id` reconhecido — incluindo `squidgeworld:` e `mediaminer:` (via cache de metadados da busca) e `portkey:` (via `/meta/`).
-- `syncCatalog` (a cada 12 horas) e `syncByAccessSignals` usam os sinais para buscar novidades por termos, gêneros e tipos recorrentes, além de passes focados em Manhwa/Manhua/Comic, Fanfic/Light Novel/Web Novel, +18, SquidgeWorld Archive (fanfics multi-fandom/multi-mídia), Portkey Archive e MediaMiner (multi-fandom).
+- `refreshRecurringWorks` reconsulta a fonte oficial e atualiza metadados (descrição, gêneros, tipo, capa, `is_adult`, `source_updated_at`) das obras recorrentes com `source_id` reconhecido — incluindo `squidgeworld:`, `mediaminer:` e `novelping:` (via cache de metadados da busca) e `portkey:` (via `/meta/`).
+- `syncCatalog` (diário às 06:00 em `America/Sao_Paulo`; cron do Worker `0 9 * * *`) e `syncByAccessSignals` usam os sinais para buscar novidades por termos, gêneros e tipos recorrentes, além de passes focados em Manhwa/Manhua/Comic, Fanfic/Light Novel/Web Novel, +18, SquidgeWorld Archive (fanfics multi-fandom/multi-mídia), Portkey Archive, MediaMiner (multi-fandom) e NovelPing (novels/fanfics, limpas e +18).
 - `searchCatalog` (API `/api/search`, que aceita `sources`) e `searchAndImport` (busca humana com `discover=1`) aplicam prioridade de obras/tipos/gêneros recorrentes e atualizam até 2 obras recorrentes relacionadas à consulta.
 
-## 11. Endpoints expostos pelo Evil Novel
+## 12. Endpoints expostos pelo Evil Novel
 
 ### Títulos locais
 
@@ -223,7 +244,7 @@ Parâmetros:
 
 - `q`: busca por título, título alternativo ou autor.
 - `type` / `types`: tipo único ou lista separada por vírgula (ex.: `types=Manhwa,Manhua`).
-- `adult` (ou `is_adult` / `include_adult`): `1`/`true`/`only` filtra somente +18; `0`/`false` exclui +18.
+- `adult` (ou `is_adult` / `include_adult`): `1`/`true`/`only` filtra somente +18; `0`/`false`/`exclude`/`clean` exclui +18.
 - `sort`: `popular` (padrão), `recent`, `title` ou `updated`.
 - `limit`: 1 a 50 (padrão 24).
 
@@ -257,8 +278,8 @@ Parâmetros:
 
 - `q` (ou `keyword`): termo com 2+ caracteres (obrigatório).
 - `type` / `types`: restringe aos tipos aceitos.
-- `sources` (ou `source`): lista separada por vírgula para restringir fontes; aceita `gutendex`, `openlibrary`, `anilist`, `mangadex`, `wattpad`, `squidgeworld`, `portkey`, `mediaminer` (padrão: todas).
-- `adult`: `only` (ou `adult_only=1`/`true`) retorna apenas +18; `0`/`false`/`exclude`/`no` exclui +18; padrão inclui.
+- `sources` (ou `source`): lista separada por vírgula para restringir fontes; aceita `gutendex`, `openlibrary`, `anilist`, `mangadex`, `wattpad`, `squidgeworld`, `portkey`, `mediaminer`, `novelping` (padrão: todas).
+- `adult`: `only` (ou `adult_only=1`/`true`) retorna apenas +18; `0`/`false`/`exclude`/`no`/`clean` exclui +18; padrão inclui.
 - `include_adult=0` também exclui +18.
 - `limit`: 1 a 18 (padrão 6).
 
@@ -267,7 +288,7 @@ A rota registra o termo como sinal de busca, aplica a priorização por acessos 
 ```json
 {
   "query": "Pride and Prejudice",
-  "provider": "Multi-fonte (Gutendex · Open Library · AniList · MangaDex · Wattpad · SquidgeWorld Archive · Portkey Archive · MediaMiner)",
+  "provider": "Multi-fonte (Gutendex · Open Library · AniList · MangaDex · Wattpad · SquidgeWorld Archive · Portkey Archive · MediaMiner · NovelPing)",
   "providers": ["Gutendex", "Open Library"],
   "verified": true,
   "count": 3,
@@ -293,8 +314,8 @@ Retorna:
   "ok": true,
   "service": "Evil Novel",
   "provider": "gutendex",
-  "catalog": "Multi-fonte (Gutendex · Open Library · AniList · MangaDex · Wattpad · SquidgeWorld Archive · Portkey Archive · MediaMiner)",
-  "sources": ["gutendex", "openlibrary", "anilist", "mangadex", "wattpad", "squidgeworld", "portkey", "mediaminer"],
+  "catalog": "Multi-fonte (Gutendex · Open Library · AniList · MangaDex · Wattpad · SquidgeWorld Archive · Portkey Archive · MediaMiner · NovelPing)",
+  "sources": ["gutendex", "openlibrary", "anilist", "mangadex", "wattpad", "squidgeworld", "portkey", "mediaminer", "novelping"],
   "types": ["Novel", "Light Novel", "Web Novel", "Original", "Manga", "Manhwa", "Manhua", "Fanfic", "Comic"],
   "titles": 29
 }
@@ -302,17 +323,17 @@ Retorna:
 
 O número de títulos varia conforme o banco.
 
-## 12. Importação e deduplicação
+## 13. Importação e deduplicação
 
-`lib/discovery.js` valida campos, limita enums do banco (`WORK_TYPES` e flags), preserva idioma, capa, fonte e `source_updated_at`, e deduplica por `(source, source_id)` e slug. Inserções são transacionais. Gêneros são normalizados em português e IDs estáveis têm namespace do provedor (`gutenberg:`, `openlibrary:`, `anilist:`, `mangadex:`, `wattpad:`, `squidgeworld:`, `portkey:`, `mediaminer:`).
+`lib/discovery.js` valida campos, limita enums do banco (`WORK_TYPES` e flags), preserva idioma, capa, fonte e `source_updated_at`, e deduplica por `(source, source_id)` e slug. Inserções são transacionais. Gêneros são normalizados em português e IDs estáveis têm namespace do provedor (`gutenberg:`, `openlibrary:`, `anilist:`, `mangadex:`, `wattpad:`, `squidgeworld:`, `portkey:`, `mediaminer:`, `novelping:`).
 
 Apenas obras `gutenberg:` carregam capítulos/texto integral (`ensureChapters`); as demais permanecem como fichas de metadados com link oficial.
 
 Na versão estática, `static-data/books.js` guarda `coverUrl` (URL `https://` na CDN oficial do provedor) nas fichas externas; o build valida o host, expõe `coverUrl` em `dist/catalog.json` e renderiza a imagem com `referrerpolicy="no-referrer"` e fallback tipográfico oculto. Só os clássicos têm arquivos de capa em `dist/assets/covers/`. Como o CDN do MangaDex aplica verificação anti-bot a hotlinks de navegador, as fichas do MangaDex normalmente recorrem ao fallback tipográfico sem bloquear a ficha nem o link oficial.
 
-O sync inicial e o ciclo de 12 horas atualizam o catálogo. Falhas são registradas em `data/logs/discovery.log` e o estado não é apresentado como sucesso quando a fonte falha.
+O sync inicial e a atualização diária às **06:00 (horário de São Paulo)** — `0 9 * * *` UTC no Worker — atualizam o catálogo. Falhas são registradas em `data/logs/discovery.log` e o estado não é apresentado como sucesso quando a fonte falha.
 
-## 13. Provedores opcionais
+## 14. Provedores opcionais
 
 `CATALOG_PROVIDER=rest` mantém o adaptador REST legado (`API_PROVIDER_URL`, `API_KEY`, `API_AUTH_STYLE`). `CATALOG_PROVIDER=ai` mantém o cliente OpenAI-compatible apenas por compatibilidade. Esses modos não são a fonte padrão e não recebem o selo de catálogo verificado sem URL de origem.
 

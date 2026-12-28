@@ -1,12 +1,14 @@
 # Evil Novel
 
-Plataforma SSR para descobrir, catalogar e ler obras reais com **títulos, autores, sinopses e links de fontes verificáveis**. O catálogo reúne **Gutendex/Project Gutenberg, Open Library, AniList, MangaDex, Wattpad, SquidgeWorld Archive, Portkey Archive e MediaMiner** — sem chave de API e sem inventar obras por IA.
+Plataforma SSR para descobrir, catalogar e ler obras reais com **títulos, autores, sinopses e links de fontes verificáveis**. O catálogo reúne **Gutendex/Project Gutenberg, Open Library, AniList, MangaDex, Wattpad, SquidgeWorld Archive, Portkey Archive, MediaMiner e NovelPing** — sem chave de API e sem inventar obras por IA.
 
 ## Destaques
 
 - Catálogo multi-fonte com **9 tipos de obra**: Livro / Novel, Light Novel, Web Novel, Original, Mangá, Manhwa, Manhua, Fanfic e Quadrinhos.
 - Obras **+18** sinalizadas com chip/selo “18+” e filtros opcionais “Somente +18” / “Sem +18”, sem age-gate.
-- Home editorial responsiva, busca por título/autor/tipo e filtros por gênero e tipo.
+- Home editorial responsiva, busca por título/autor/tipo e filtros por gênero, tipo e conteúdo (+18).
+- Leitura e acesso direto sem cadastro/perfil: capítulos públicos abrem direto na página; textos protegidos levam direto à fonte oficial, sem redirecionadores intermediários.
+- Atualização automática diária às **06:00 (horário de São Paulo)** — no Worker, cron `0 9 * * *` (09:00 UTC).
 - API pública de títulos e busca bibliográfica multi-fonte com priorização por acessos recorrentes.
 - Capas, sinopses, IDs estáveis e links para a fonte oficial; textos integrais de domínio público carregados do Project Gutenberg sob demanda.
 - Biblioteca, histórico, avaliações, comentários e downloads privados no app Express.
@@ -26,13 +28,15 @@ Plataforma SSR para descobrir, catalogar e ler obras reais com **títulos, autor
 | SquidgeWorld Archive | Fanfics multi-fandom de todas as mídias: anime/mangá, livros, quadrinhos, games, filmes/TV, podcasts, música, mitologia, teatro e originais | Metadados + link oficial (somente páginas públicas de tags; nunca baixamos texto de capítulos) |
 | Portkey Archive | Arquivo underground de fanfics antigas (nicho Harry Potter, 2002–2016) | Metadados + link oficial (`/search` HTML e API JSON `/meta/`; +18 por `NC17`) |
 | MediaMiner | Arquivo underground multi-fandom (anime/mangá, livros, filmes/TV, games, música, originais e crossovers) | Metadados dos cards de busca HTML + link oficial (sem baixar capítulos) |
+| NovelPing | Novels e fanfics traduzidas (incluindo +18) | Metadados dos cards das listagens/busca públicas + link oficial direto (sem acessar `/book/` nem copiar texto) |
 
-- Obras de fontes externas (AniList, MangaDex, Wattpad, SquidgeWorld Archive, Portkey Archive, MediaMiner e Open Library) entram como **ficha de catálogo**: o app exibe apenas metadados públicos, a capa carregada da CDN oficial (quando disponível) e o botão para a fonte oficial, sem copiar texto ou arquivos de capa protegidos.
+- Obras de fontes externas (AniList, MangaDex, Wattpad, SquidgeWorld Archive, Portkey Archive, MediaMiner, NovelPing e Open Library) entram como **ficha de catálogo**: o app exibe apenas metadados públicos, a capa carregada da CDN oficial (quando disponível) e o botão para a fonte oficial, sem copiar texto ou arquivos de capa protegidos.
 - O SquidgeWorld Archive é consultado apenas por páginas públicas de tags (`/tags/<tag>/works`), permitidas pelo `robots.txt`; as rotas bloqueadas (`/works?`, `/works/search?`, `/tags/search?` etc.) e o texto das obras nunca são acessados. A descoberta cobre tags canônicas de várias mídias, com apelidos para buscas comuns e filtro `Explicit` → +18.
 - O Portkey Archive é consultado pela busca HTML pública e pela API de metadados (`/api/v1/story/<id>/meta/`); a página de texto da obra (`/api/v1/story/<id>/`) não é baixada.
 - O MediaMiner é consultado somente pela busca HTML pública (`/fanfic/src.php`), cujo `robots.txt` é aberto (`User-agent: *` sem bloqueios); o adaptador lê apenas os cards de resultado (título, autor, fandom, gêneros, rating, resumo e contadores) e nunca requisita páginas de leitura/capítulos.
-- **Limitação do SquidgeWorld no Cloudflare Workers:** o SquidgeWorld responde com desafio anti-bot Anubis a partir da rede do Cloudflare. O adaptador detecta a página de desafio, não tenta contorná-la, interrompe temporariamente as consultas à fonte (circuit breaker curto) e retorna erro claro; a fonte continua funcionando localmente/self-host e a descoberta segue coberta pelas demais fontes, incluindo o MediaMiner.
-- A sinalização `is_adult` vem dos próprios metadados das fontes (por exemplo `isAdult` no AniList, `contentRating` no MangaDex, `mature`/tags no Wattpad, rating `Explicit` no SquidgeWorld, `NC17` no Portkey e rating `X` no MediaMiner) e é exibida como informação — não há bloqueio de idade.
+- O NovelPing (`novelping.com`) é consultado apenas por páginas permitidas no `robots.txt` (`/search`, `/novelping-genres/*` e `/sort/*`). O adaptador lê somente os cards de listagem (título, autor, capa oficial, link da obra e último capítulo) e **nunca acessa `/book/`, `/author/` nem o texto das obras**, respeitando os Termos de Uso (§4.2, que proíbem copiar/republicar/transmitir/distribuir o material). O filtro +18 usa somente o contexto confirmado da consulta (`genres=ADULT` ou página Adult) — nunca heurística de título. As consultas limpas sempre incluem ao menos um gênero, porque `genres_exclude=ADULT` sozinho não é confiável na fonte.
+- **Limitação do SquidgeWorld no Cloudflare Workers:** o SquidgeWorld responde com desafio anti-bot Anubis a partir da rede do Cloudflare. O adaptador detecta a página de desafio, não tenta contorná-la, interrompe temporariamente as consultas à fonte (circuit breaker curto) e retorna erro claro; a fonte continua funcionando localmente/self-host e a descoberta segue coberta pelas demais fontes, incluindo o MediaMiner e o NovelPing.
+- A sinalização `is_adult` vem dos próprios metadados das fontes (por exemplo `isAdult` no AniList, `contentRating` no MangaDex, `mature`/tags no Wattpad, rating `Explicit` no SquidgeWorld, `NC17` no Portkey e rating `X` no MediaMiner) e, no NovelPing, exclusivamente do contexto de consulta adulta confirmada (`genres=ADULT`/rota Adult). Ela é exibida como informação — não há bloqueio de idade.
 - O ranking combina prioridade por obras/tipos/gêneros recorrentes, frescor (`source_updated_at`) e popularidade da fonte, com cache curto e tolerância a falha parcial quando uma das fontes não responde.
 
 ## Acessos recorrentes e priorização
@@ -43,7 +47,7 @@ O módulo `lib/access-signals.js` registra acessos que alimentam a descoberta e 
 - O identificador do usuário é anonimizado: `u:<id>` para contas autenticadas ou `a:<hash>` (SHA-256 truncado) para visitantes — **nenhum IP bruto é armazenado**.
 - Deduplicação: 15 minutos por obra/tipo/usuário e 2 minutos por termo de busca/usuário. Os dados ficam retidos por até 120 dias e os sinais agregados consideram os últimos 45 dias.
 - Obra recorrente = 2+ acessos ou 2+ usuários distintos; termo recorrente = 2+ buscas. O score prioriza usuários distintos e dias distintos.
-- O ciclo de sincronização (12 horas) e a API de busca atualizam primeiro as obras recorrentes na fonte oficial (`refreshRecurringWorks`) e descobrem novidades usando os termos, gêneros e tipos mais recorrentes, com passes específicos para fanfics multi-fandom/multi-mídia do SquidgeWorld Archive, para o arquivo nichado Portkey Archive, para o arquivo multi-fandom MediaMiner e para obras +18.
+- O ciclo de sincronização (diário às 06:00 em `America/Sao_Paulo`) e a API de busca atualizam primeiro as obras recorrentes na fonte oficial (`refreshRecurringWorks`) e descobrem novidades usando os termos, gêneros e tipos mais recorrentes, com passes específicos para fanfics multi-fandom/multi-mídia do SquidgeWorld Archive, para o arquivo nichado Portkey Archive, para o arquivo multi-fandom MediaMiner, para novels/fanfics do NovelPing e para obras +18.
 - Na versão estática, os mesmos sinais ficam somente no `localStorage` do navegador (`evilnovel_access_v1`), sem envio a servidores.
 
 ## Rodar localmente
@@ -78,7 +82,7 @@ O app Express completo (contas, comentários, biblioteca, admin, API, uploads e 
 
 - Arquitetura: um Worker ESM (`worker/index.mjs`) + um Durable Object SQLite (`AppDO`, id `global`) que executa o app Express via `cloudflare:node`. As views EJS são pré-compiladas por `scripts/build-worker-views.js` em `worker/views.generated.cjs` (sem `fs`/`eval` no Worker) e os arquivos de `public/` são servidos pelo Workers Assets com `public/_headers`.
 - Persistência no Durable Object: catálogo, contas, comentários, biblioteca, histórico, avaliações, uploads de capas (`uploads`), downloads (`download_files`), logs (`discovery_logs`) e sinais de acesso ficam no SQLite do DO. O seed inicial usa as 51 obras verificáveis de `static-data/books.js`, sem copiar capas protegidas.
-- Sincronização: o cron do Worker (`0 */12 * * *`) chama `POST /__internal/sync` autenticado com `SESSION_SECRET`; o admin também pode disparar em `/admin/sync-now`. A rota interna responde `404` sem o segredo correto.
+- Sincronização: o cron do Worker (`0 9 * * *` = 06:00 em `America/Sao_Paulo`, UTC-3) chama `POST /__internal/sync` autenticado com `SESSION_SECRET`; o admin também pode disparar em `/admin/sync-now`. A rota interna responde `404` sem o segredo correto. Localmente (`npm start`), o agendador calcula o próximo horário diário das 06:00 no mesmo fuso.
 - O app Node local (`npm start`) e o banco `data/layista.db` continuam funcionando sem mudança de schema.
 
 Desenvolvimento local do Worker (usa `.dev.vars`, ignorado pelo Git, com `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` etc.; o SQLite local fica em `.wrangler/state`):
@@ -119,7 +123,7 @@ npm run preview:static   # pré-visualiza em http://127.0.0.1:4173/evil-novel/
 |---|---|
 | `GET /api/health` | Health check com provedor, fontes e tipos disponíveis |
 | `GET /api/titles?q=&type=&types=&adult=&sort=&limit=24` | Lista obras já importadas, com autor, tipo, selo +18 e fonte |
-| `GET /api/search?q=Jane+Austen&type=&types=&adult=&adult_only=&sources=&limit=6` | Consulta as fontes em tempo real, priorizando obras e tipos recorrentes; `sources` restringe a fontes específicas (`gutendex`, `openlibrary`, `anilist`, `mangadex`, `wattpad`, `squidgeworld`, `portkey`, `mediaminer`) |
+| `GET /api/search?q=Jane+Austen&type=&types=&adult=&adult_only=&sources=&limit=6` | Consulta as fontes em tempo real, priorizando obras e tipos recorrentes; `sources` restringe a fontes específicas (`gutendex`, `openlibrary`, `anilist`, `mangadex`, `wattpad`, `squidgeworld`, `portkey`, `mediaminer`, `novelping`) |
 
 A busca humana em `/search?keyword=...&discover=1` também importa os resultados para o catálogo. Consultas externas possuem cache curto e rate limit por IP. A chave de provedores opcionais nunca é enviada ao navegador.
 
@@ -200,6 +204,6 @@ render.yaml                Blueprint do Render
 
 ## Privacidade e licenças
 
-Metadados pertencem aos provedores de origem. Textos do Project Gutenberg são oferecidos sob os termos da própria fonte e sua disponibilidade de domínio público pode variar por jurisdição. O site não baixa textos de obras modernas da Open Library nem de fontes externas (incluindo os capítulos das fanfics do SquidgeWorld Archive, do Portkey Archive e do MediaMiner); para essas, apresenta apenas metadados e link oficial. A descoberta no SquidgeWorld respeita o `robots.txt` e se limita a páginas públicas de tags; a do MediaMiner lê somente cards da busca HTML pública. Obras sinalizadas +18 são destinadas somente a maiores de 18 anos na fonte de origem.
+Metadados pertencem aos provedores de origem. Textos do Project Gutenberg são oferecidos sob os termos da própria fonte e sua disponibilidade de domínio público pode variar por jurisdição. O site não baixa textos de obras modernas da Open Library nem de fontes externas (incluindo os capítulos das fanfics do SquidgeWorld Archive, do Portkey Archive, do MediaMiner e do NovelPing); para essas, apresenta apenas metadados e link oficial. A descoberta no SquidgeWorld respeita o `robots.txt` e se limita a páginas públicas de tags; a do MediaMiner lê somente cards da busca HTML pública; a do NovelPing usa apenas páginas permitidas no `robots.txt` (`/search`, `/novelping-genres/*`, `/sort/*`), sem acessar `/book/` ou `/author/` e sem copiar/republicar o material protegido. Obras sinalizadas +18 são destinadas somente a maiores de 18 anos na fonte de origem.
 
 Código sob licença MIT. Veja [LICENSE](LICENSE).
